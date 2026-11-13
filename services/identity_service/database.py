@@ -1,7 +1,14 @@
 import os
 
-from sqlalchemy import Column, MetaData, String, Table, Text, UniqueConstraint, Uuid
-from sqlalchemy.engine import URL
+from sqlalchemy import Column, MetaData, String, Table, Text, UniqueConstraint, Uuid, text
+from sqlalchemy.engine import URL, Connection
+
+CURRENT_SCHEMA_REVISION = "0002_unique_logins"
+
+
+class SchemaNotReadyError(RuntimeError):
+    """The identity database has not reached this application's schema version."""
+
 
 metadata = MetaData()
 
@@ -14,6 +21,12 @@ users = Table(
     Column("password_hash", Text, nullable=False),
     UniqueConstraint("login", name="uq_users_login"),
 )
+
+
+def require_current_schema(connection: Connection) -> None:
+    versions = connection.scalars(text("SELECT version_num FROM alembic_version")).all()
+    if versions != [CURRENT_SCHEMA_REVISION]:
+        raise SchemaNotReadyError()
 
 
 def database_url() -> URL:

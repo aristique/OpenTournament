@@ -13,7 +13,12 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import OperationalError, ProgrammingError, SQLAlchemyError
 
-from services.identity_service.database import database_url, users
+from services.identity_service.database import (
+    SchemaNotReadyError,
+    database_url,
+    require_current_schema,
+    users,
+)
 
 
 class Registration(BaseModel):
@@ -83,9 +88,10 @@ def create_app() -> FastAPI:
         )
         return JSONResponse(status_code=422, content=response.model_dump())
 
+    @app.exception_handler(SchemaNotReadyError)
     @app.exception_handler(SQLAlchemyError)
-    async def database_error(_: Request, exc: SQLAlchemyError) -> JSONResponse:
-        unavailable = isinstance(exc, OperationalError) or (
+    async def database_error(_: Request, exc: Exception) -> JSONResponse:
+        unavailable = isinstance(exc, (OperationalError, SchemaNotReadyError)) or (
             isinstance(exc, ProgrammingError)
             and isinstance(exc.orig, (UndefinedTable, UndefinedColumn))
         )
@@ -117,6 +123,7 @@ def create_app() -> FastAPI:
     )
     def ready() -> dict[str, str]:
         with engine.connect() as connection:
+            require_current_schema(connection)
             connection.execute(select(users).limit(0))
         return {"status": "ready", "service": "identity-service"}
 
@@ -134,6 +141,7 @@ def create_app() -> FastAPI:
     def register(registration: Registration) -> Account | JSONResponse:
         password_hash = password_hasher.hash(registration.password.get_secret_value())
         with engine.begin() as connection:
+            require_current_schema(connection)
             row = (
                 connection.execute(
                     insert(users)

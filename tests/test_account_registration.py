@@ -3,7 +3,7 @@ from threading import Barrier
 from uuid import UUID, uuid4
 
 import pytest
-from conftest import ComposeStack
+from conftest import ComposeStack, compose_project
 from httpx2 import Client
 
 
@@ -192,3 +192,41 @@ def test_malformed_registration_json_does_not_echo_credentials(identity_client: 
     assert response.status_code == 422
     assert response.json()["code"] == "validation_error"
     assert "credential_never_echo_42" not in response.text
+
+
+def test_partial_identity_migration_is_unprepared_until_upgrade_completes() -> None:
+    with compose_project() as partial_stack:
+        partial_stack.run("up", "--detach", "--wait", "--wait-timeout", "90", "postgres")
+        partial_stack.run("run", "--rm", "identity-db-init")
+        partial_stack.run(
+            "run",
+            "--rm",
+            "--build",
+            "--no-deps",
+            "identity-migrate",
+            "python",
+            "-m",
+            "alembic",
+            "-c",
+            "identity-alembic.ini",
+            "upgrade",
+            "0001_accounts",
+        )
+        partial_stack.run("up", "--build", "--detach", "--no-deps", "identity")
+        with Client(
+            base_url=partial_stack.base_url("identity"), timeout=10, trust_env=False
+        ) as client:
+            partial_stack.wait_for_ok(client, "/health/live")
+            assert client.get("/health/ready").status_code == 503
+            payload = {
+                "login": "partial_schema_player",
+                "display_name": "Ника",
+                "password": "My tournament passphrase 7",
+            }
+            response = client.post("/api/v1/auth/register", json=payload)
+            assert response.status_code == 503
+            assert response.json()["code"] == "database_unavailable"
+
+            partial_stack.run("run", "--rm", "--no-deps", "identity-migrate")
+            partial_stack.wait_for_ok(client, "/health/ready")
+            assert client.post("/api/v1/auth/register", json=payload).status_code == 201
