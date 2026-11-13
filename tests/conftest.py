@@ -1,0 +1,101 @@
+import os
+import secrets
+import subprocess
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from pathlib import Path
+from uuid import uuid4
+
+import pytest
+from httpx2 import Client, HTTPError
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+@dataclass
+class ComposeStack:
+    project: str
+    environment: dict[str, str] = field(repr=False)
+
+    def run(self, *arguments: str) -> str:
+        result = subprocess.run(
+            ["docker", "compose", "-f", str(ROOT / "compose.yaml"), "-p", self.project, *arguments],
+            cwd=ROOT,
+            env=self.environment,
+            capture_output=True,
+            check=False,
+            text=True,
+            encoding="utf-8",
+            timeout=300,
+        )
+        if result.returncode:
+            output = result.stdout + result.stderr
+            for name in ("POSTGRES_PASSWORD", "APP_DB_PASSWORD"):
+                output = output.replace(self.environment[name], "<redacted>")
+            raise RuntimeError(f"Compose {' '.join(arguments)} failed:\n{output}")
+        return result.stdout.strip()
+
+    def base_url(self) -> str:
+        address = self.run("port", "tournament", "8000")
+        return f"http://{address}"
+
+    def wait_for_ok(self, client: Client, path: str) -> None:
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            try:
+                if client.get(path).status_code == 200:
+                    return
+            except HTTPError:
+                pass
+            time.sleep(0.2)
+        raise AssertionError(f"API did not return 200 for {path} within 30 seconds")
+
+    @contextmanager
+    def stopped_database(self, client: Client) -> Iterator[None]:
+        self.run("stop", "--timeout", "5", "postgres")
+        try:
+            yield
+        finally:
+            self.run("start", "postgres")
+            self.wait_for_ok(client, "/health/ready")
+
+
+@contextmanager
+def compose_project() -> Iterator[ComposeStack]:
+    project = f"opentournament-test-{uuid4().hex[:12]}"
+    environment = dict(
+        os.environ,
+        COMPOSE_PROJECT_NAME=project,
+        TOURNAMENT_PORT="0",
+        POSTGRES_PASSWORD=secrets.token_hex(32),
+        APP_DB_PASSWORD=secrets.token_hex(32),
+    )
+    test_stack = ComposeStack(project, environment)
+    try:
+        yield test_stack
+    finally:
+        assert project.startswith("opentournament-test-")
+        test_stack.run("down", "--volumes", "--remove-orphans", "--rmi", "local")
+
+
+@pytest.fixture(scope="session")
+def stack() -> Iterator[ComposeStack]:
+    with compose_project() as test_stack:
+        test_stack.run("up", "--build", "--detach", "--wait", "--wait-timeout", "90")
+        yield test_stack
+
+
+@pytest.fixture
+def unprepared_stack() -> Iterator[ComposeStack]:
+    with compose_project() as test_stack:
+        test_stack.run("up", "--detach", "--wait", "--wait-timeout", "90", "postgres")
+        test_stack.run("up", "--build", "--detach", "--no-deps", "tournament")
+        yield test_stack
+
+
+@pytest.fixture
+def client(stack: ComposeStack) -> Iterator[Client]:
+    with Client(base_url=stack.base_url(), timeout=10, trust_env=False) as test_client:
+        yield test_client

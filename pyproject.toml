@@ -6,7 +6,7 @@ addopts = "-ra"
 [tool.mypy]
 python_version = "3.13"
 strict = true
-files = ["services", "tests"]
+files = ["services", "tests", "scripts"]
 
 [tool.ruff]
 target-version = "py313"

@@ -1,0 +1,52 @@
+name: opentournament-dev
+
+x-database-environment: &database-environment
+  DB_HOST: postgres
+  DB_PORT: "5432"
+  DB_NAME: tournament_db
+  DB_USER: tournament
+  DB_PASSWORD: ${APP_DB_PASSWORD:?Run python scripts/setup_local_env.py first}
+
+services:
+  postgres:
+    image: postgres:17.12-bookworm
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: tournament_db
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run python scripts/setup_local_env.py first}
+      APP_DB_USER: tournament
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Run python scripts/setup_local_env.py first}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./infrastructure/postgres/init-app-role.sh:/docker-entrypoint-initdb.d/001-app-role.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d tournament_db"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  migrate:
+    build: .
+    environment: *database-environment
+    command: ["python", "-m", "alembic", "upgrade", "head"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  tournament:
+    build: .
+    environment: *database-environment
+    ports:
+      - "127.0.0.1:${TOURNAMENT_PORT:-8001}:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=3).close()"]
+      interval: 2s
+      timeout: 4s
+      retries: 30
+      start_period: 5s
+
+volumes:
+  postgres_data:

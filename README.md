@@ -2,34 +2,40 @@
 
 Учебная платформа любительских турниров для лабораторной работы №2 по микросервисной архитектуре.
 
-**Локально реализована T001: минимальный API сервиса турниров.** Остальные возможности общего ТЗ ещё не реализованы. По указанию пользователя изменения этого этапа сохраняются локально, без отправки на GitHub.
+**Локально реализованы T001 и T002: API каталога игр, PostgreSQL и совместный запуск через Docker Compose.** Остальные возможности общего ТЗ ещё не реализованы. Изменения текущих этапов сохраняются локально, без отправки на GitHub.
 
 ## Запуск текущего результата
 
-Python 3.13, PowerShell, команды из корня проекта:
+Нужен работающий Docker Desktop с Linux-контейнерами. Команды PowerShell из корня проекта; Python нужен для создания локального файла настроек:
+
+```powershell
+python scripts/setup_local_env.py
+docker compose up --build --detach --wait
+```
+
+Первая команда создаёт игнорируемый Git файл .env со случайными паролями и не перезаписывает существующий. Сборка контейнера устанавливает зависимости сама. Повторный запуск — последняя команда; остановка — `docker compose down`. Обычная остановка сохраняет данные в Docker volume (отдельном хранилище). Не удаляйте .env при повторном запуске существующей БД: пароль должен соответствовать созданному хранилищу.
+
+- [Жизнь процесса](http://127.0.0.1:8001/health/live) — 200, status=ok; не обращается к БД.
+- [Готовность с БД](http://127.0.0.1:8001/health/ready) — 200, status=ready.
+- [Каталог игр](http://127.0.0.1:8001/api/v1/games) — три игры из PostgreSQL.
+- [Отдельная игра](http://127.0.0.1:8001/api/v1/games/cs2) — 200, данные CS2.
+- [Неизвестная игра](http://127.0.0.1:8001/api/v1/games/unknown) — 404 при доступной БД.
+- [Swagger UI](http://127.0.0.1:8001/docs) — выполнение запросов; OpenAPI находится на /openapi.json.
+
+Порт 8001 выбран, чтобы не конфликтовать с прежним ручным запуском T001 на 8000. PostgreSQL доступен внутри Docker-сети; его порт на компьютер не опубликован. Миграция запускается отдельной одноразовой командой Compose перед API и не считается бизнес-микросервисом.
+
+Для автоматических проверок нужны Python 3.13 и зависимости на компьютере:
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
-.\.venv\Scripts\python.exe -m uvicorn services.tournament_service.app:app --host 127.0.0.1 --port 8000
-```
-
-Если окружение уже подготовлено, достаточно последней команды. Остановка — Ctrl+C.
-
-- [Проверка работоспособности](http://127.0.0.1:8000/health/live) — 200, status=ok.
-- [Каталог игр](http://127.0.0.1:8000/api/v1/games) — CS2, Dota 2, VALORANT.
-- [Отдельная игра](http://127.0.0.1:8000/api/v1/games/cs2) — 200, данные CS2.
-- [Неизвестная игра](http://127.0.0.1:8000/api/v1/games/unknown) — 404, game_not_found.
-- [Swagger UI](http://127.0.0.1:8000/docs) — просмотр и выполнение запросов; OpenAPI находится на /openapi.json.
-
-```powershell
 .\.venv\Scripts\python.exe -m pytest
 .\.venv\Scripts\python.exe -m mypy
-.\.venv\Scripts\python.exe -m ruff check services tests
-.\.venv\Scripts\python.exe -m ruff format --check services tests
+.\.venv\Scripts\python.exe -m ruff check services tests scripts
+.\.venv\Scripts\python.exe -m ruff format --check services tests scripts
 ```
 
-Подробный [разбор кода и запуска T001](docs/tasks/T001-guide.md). Данные фиксированы в приложении; БД, Docker, авторизация и остальные требования полного сервиса лабораторной в T001 не добавляются.
+Тесты отправляют настоящие HTTP-запросы в собственное временное Docker-окружение со случайным портом, включая остановку и восстановление его БД. После прогона удаляют только это окружение. Рабочий dev-проект сохраняется. Подробный [разбор T002 и проверка сбоя БД](docs/tasks/T002-guide.md); [T001](docs/tasks/T001-guide.md) описывает предыдущий этап.
 
 Пользователем выбраны:
 
@@ -59,6 +65,6 @@ python -m venv .venv
 - [Сравнение инфраструктуры](docs/infrastructure-stack-research.md)
 - [Правила турнирных сеток и источники](docs/tournament-rules-research.md)
 
-Принятый backend-стек полного проекта: Python/FastAPI, PostgreSQL, RabbitMQ, REST, Docker Compose. В T001 проверены Python/FastAPI/Uvicorn и инструменты тестирования; версии закреплены в файлах зависимостей. PostgreSQL/RabbitMQ/Compose и frontend этим этапом не проверялись.
+Принятый backend-стек полного проекта: Python/FastAPI, PostgreSQL, RabbitMQ, REST, Docker Compose. В T001–T002 проверены Python/FastAPI/Uvicorn, PostgreSQL, Alembic и Compose; версии закреплены в зависимостях и образах. RabbitMQ и frontend пока не реализованы.
 
 Реализация выполняется небольшими проверяемыми этапами с объяснением синтаксиса, архитектуры и упражнением на понимание. Критерий завершения — рабочие сценарии и способность автора объяснить их на защите.
