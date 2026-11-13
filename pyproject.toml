@@ -1,0 +1,13 @@
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra"
+
+[tool.mypy]
+python_version = "3.13"
+strict = true
+files = ["services", "tests"]
+
+[tool.ruff]
+target-version = "py313"
+line-length = 100
