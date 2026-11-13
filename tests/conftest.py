@@ -32,13 +32,13 @@ class ComposeStack:
         )
         if result.returncode:
             output = result.stdout + result.stderr
-            for name in ("POSTGRES_PASSWORD", "APP_DB_PASSWORD"):
+            for name in ("POSTGRES_PASSWORD", "APP_DB_PASSWORD", "IDENTITY_DB_PASSWORD"):
                 output = output.replace(self.environment[name], "<redacted>")
             raise RuntimeError(f"Compose {' '.join(arguments)} failed:\n{output}")
         return result.stdout.strip()
 
-    def base_url(self) -> str:
-        address = self.run("port", "tournament", "8000")
+    def base_url(self, service: str = "tournament") -> str:
+        address = self.run("port", service, "8000")
         return f"http://{address}"
 
     def wait_for_ok(self, client: Client, path: str) -> None:
@@ -69,8 +69,10 @@ def compose_project() -> Iterator[ComposeStack]:
         os.environ,
         COMPOSE_PROJECT_NAME=project,
         TOURNAMENT_PORT="0",
+        IDENTITY_PORT="0",
         POSTGRES_PASSWORD=secrets.token_hex(32),
         APP_DB_PASSWORD=secrets.token_hex(32),
+        IDENTITY_DB_PASSWORD=secrets.token_hex(32),
     )
     test_stack = ComposeStack(project, environment)
     try:
@@ -98,4 +100,10 @@ def unprepared_stack() -> Iterator[ComposeStack]:
 @pytest.fixture
 def client(stack: ComposeStack) -> Iterator[Client]:
     with Client(base_url=stack.base_url(), timeout=10, trust_env=False) as test_client:
+        yield test_client
+
+
+@pytest.fixture
+def identity_client(stack: ComposeStack) -> Iterator[Client]:
+    with Client(base_url=stack.base_url("identity"), timeout=10, trust_env=False) as test_client:
         yield test_client

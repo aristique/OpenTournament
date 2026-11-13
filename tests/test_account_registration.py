@@ -1,0 +1,194 @@
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+from uuid import UUID, uuid4
+
+import pytest
+from conftest import ComposeStack
+from httpx2 import Client
+
+
+def test_registration_creates_account_without_exposing_credentials(identity_client: Client) -> None:
+    login = f"player_{uuid4().hex[:12]}"
+    response = identity_client.post(
+        "/api/v1/auth/register",
+        json={"login": login, "display_name": "Ника", "password": "My tournament passphrase 7"},
+    )
+
+    assert response.status_code == 201
+    account = response.json()
+    assert UUID(account["id"]).version == 4
+    assert account == {"id": account["id"], "login": login, "display_name": "Ника"}
+    assert "set-cookie" not in response.headers
+
+
+def test_registration_normalizes_login_but_preserves_display_name_case(
+    identity_client: Client,
+) -> None:
+    suffix = uuid4().hex[:12]
+    response = identity_client.post(
+        "/api/v1/auth/register",
+        json={
+            "login": f"  Player_{suffix}  ",
+            "display_name": "  Ника Seven  ",
+            "password": "My tournament passphrase 7",
+        },
+    )
+
+    assert response.status_code == 201
+    assert response.json()["login"] == f"player_{suffix}"
+    assert response.json()["display_name"] == "Ника Seven"
+
+
+@pytest.mark.parametrize(
+    ("changes", "field"),
+    [
+        ({"login": "ab"}, "login"),
+        ({"login": "x" * 33}, "login"),
+        ({"login": "bad-name"}, "login"),
+        ({"display_name": "   "}, "display_name"),
+        ({"display_name": "я" * 51}, "display_name"),
+        ({"password": "tiny-secret"}, "password"),
+        ({"password": "x" * 129}, "password"),
+        ({"password": {"secret": "credential_never_echo_42"}}, "password"),
+        ({"email": "unneeded@example.test"}, "body"),
+    ],
+)
+def test_invalid_registration_reports_fields_without_echoing_password(
+    identity_client: Client, changes: dict[str, object], field: str
+) -> None:
+    payload: dict[str, object] = {
+        "login": f"validate_{uuid4().hex[:12]}",
+        "display_name": "Ника",
+        "password": "My tournament passphrase 7",
+    }
+    payload.update(changes)
+    response = identity_client.post("/api/v1/auth/register", json=payload)
+
+    assert response.status_code == 422
+    error = response.json()
+    assert error["code"] == "validation_error"
+    assert field in error["details"]
+    assert UUID(error["request_id"]).version == 4
+    assert "credential_never_echo_42" not in response.text
+    if isinstance(payload["password"], str):
+        assert payload["password"] not in response.text
+
+
+def test_registration_rejects_reused_canonical_login(identity_client: Client) -> None:
+    login = f"unique_{uuid4().hex[:12]}"
+    first = identity_client.post(
+        "/api/v1/auth/register",
+        json={"login": login, "display_name": "Ника", "password": "My tournament passphrase 7"},
+    )
+    assert first.status_code == 201
+
+    duplicate = identity_client.post(
+        "/api/v1/auth/register",
+        json={
+            "login": f" {login.upper()} ",
+            "display_name": "Другое имя",
+            "password": "Different tournament passphrase 8",
+        },
+    )
+
+    assert duplicate.status_code == 409
+    assert duplicate.json()["code"] == "login_taken"
+    assert UUID(duplicate.json()["request_id"]).version == 4
+    assert "Different tournament passphrase 8" not in duplicate.text
+
+
+def test_registration_reports_database_outage_and_recovers(
+    identity_client: Client, stack: ComposeStack
+) -> None:
+    payload = {
+        "login": f"recover_{uuid4().hex[:12]}",
+        "display_name": "Ника",
+        "password": "My tournament passphrase 7",
+    }
+    with stack.stopped_database(identity_client):
+        live = identity_client.get("/health/live")
+        assert live.status_code == 200
+        assert live.json() == {"status": "ok", "service": "identity-service"}
+        readiness = identity_client.get("/health/ready")
+        assert readiness.status_code == 503
+        assert readiness.json()["code"] == "database_unavailable"
+
+        response = identity_client.post("/api/v1/auth/register", json=payload)
+        assert response.status_code == 503
+        assert response.json()["code"] == "database_unavailable"
+        assert response.json()["details"] == {}
+        assert payload["password"] not in response.text
+
+    ready = identity_client.get("/health/ready")
+    assert ready.status_code == 200
+    assert ready.json() == {"status": "ready", "service": "identity-service"}
+    assert identity_client.post("/api/v1/auth/register", json=payload).status_code == 201
+
+
+def test_concurrent_registrations_reserve_login_once(identity_client: Client) -> None:
+    payload = {
+        "login": f"race_{uuid4().hex[:12]}",
+        "display_name": "Ника",
+        "password": "My tournament passphrase 7",
+    }
+    barrier = Barrier(2, timeout=10)
+
+    def register() -> int:
+        with Client(base_url=str(identity_client.base_url), timeout=15, trust_env=False) as client:
+            barrier.wait()
+            return client.post("/api/v1/auth/register", json=payload).status_code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        attempts = [pool.submit(register), pool.submit(register)]
+        statuses = [attempt.result(timeout=20) for attempt in attempts]
+
+    assert sorted(statuses) == [201, 409]
+
+
+def test_account_survives_database_and_identity_restart(
+    identity_client: Client, stack: ComposeStack
+) -> None:
+    payload = {
+        "login": f"persist_{uuid4().hex[:12]}",
+        "display_name": "Ника",
+        "password": "My tournament passphrase 7",
+    }
+    assert identity_client.post("/api/v1/auth/register", json=payload).status_code == 201
+
+    stack.run("restart", "postgres", "identity")
+    # Docker may assign a different random host port when restarting the API.
+    with Client(
+        base_url=stack.base_url("identity"), timeout=10, trust_env=False
+    ) as restarted_client:
+        stack.wait_for_ok(restarted_client, "/health/ready")
+        response = restarted_client.post("/api/v1/auth/register", json=payload)
+        assert response.status_code == 409
+        assert response.json()["code"] == "login_taken"
+
+
+def test_tournament_catalog_works_while_identity_process_is_stopped(
+    client: Client, stack: ComposeStack
+) -> None:
+    stack.run("stop", "--timeout", "5", "identity")
+    try:
+        response = client.get("/api/v1/games")
+        assert response.status_code == 200
+        assert [game["code"] for game in response.json()] == ["cs2", "dota2", "valorant"]
+    finally:
+        stack.run("start", "identity")
+        with Client(
+            base_url=stack.base_url("identity"), timeout=10, trust_env=False
+        ) as restarted_client:
+            stack.wait_for_ok(restarted_client, "/health/ready")
+
+
+def test_malformed_registration_json_does_not_echo_credentials(identity_client: Client) -> None:
+    response = identity_client.post(
+        "/api/v1/auth/register",
+        headers={"Content-Type": "application/json"},
+        content='{"password": "credential_never_echo_42",',
+    )
+
+    assert response.status_code == 422
+    assert response.json()["code"] == "validation_error"
+    assert "credential_never_echo_42" not in response.text

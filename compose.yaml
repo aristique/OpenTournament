@@ -7,6 +7,13 @@ x-database-environment: &database-environment
   DB_USER: tournament
   DB_PASSWORD: ${APP_DB_PASSWORD:?Run python scripts/setup_local_env.py first}
 
+x-identity-database-environment: &identity-database-environment
+  DB_HOST: postgres
+  DB_PORT: "5432"
+  DB_NAME: identity_db
+  DB_USER: identity
+  DB_PASSWORD: ${IDENTITY_DB_PASSWORD:?Run python scripts/setup_local_env.py first}
+
 services:
   postgres:
     image: postgres:17.12-bookworm
@@ -40,6 +47,45 @@ services:
       - "127.0.0.1:${TOURNAMENT_PORT:-8001}:8000"
     depends_on:
       migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=3).close()"]
+      interval: 2s
+      timeout: 4s
+      retries: 30
+      start_period: 5s
+
+  identity-db-init:
+    image: postgres:17.12-bookworm
+    entrypoint: ["/bin/sh", "/provision-identity.sh"]
+    environment:
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGUSER: postgres
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Run python scripts/setup_local_env.py first}
+      IDENTITY_DB_PASSWORD: ${IDENTITY_DB_PASSWORD:?Run python scripts/setup_local_env.py first}
+    volumes:
+      - ./infrastructure/postgres/provision-identity.sh:/provision-identity.sh:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  identity-migrate:
+    build: .
+    environment: *identity-database-environment
+    command: ["python", "-m", "alembic", "-c", "identity-alembic.ini", "upgrade", "head"]
+    depends_on:
+      identity-db-init:
+        condition: service_completed_successfully
+
+  identity:
+    build: .
+    environment: *identity-database-environment
+    command: ["python", "-m", "uvicorn", "services.identity_service.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000"]
+    ports:
+      - "127.0.0.1:${IDENTITY_PORT:-8002}:8000"
+    depends_on:
+      identity-migrate:
         condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=3).close()"]

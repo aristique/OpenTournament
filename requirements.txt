@@ -1,4 +1,4 @@
-# Runtime versions verified for T002 on Python 3.13 (host and Linux container).
+# Runtime versions verified on Python 3.13 (host and Linux container).
 annotated-doc==0.0.6
 annotated-types==0.8.0
 anyio==4.16.0
@@ -20,3 +20,7 @@ psycopg[binary]==3.3.9
 psycopg-binary==3.3.9
 SQLAlchemy==2.1.8
 tzdata==2026.6
+argon2-cffi==25.1.0
+argon2-cffi-bindings==26.2.0
+cffi==2.1.1
+pycparser==3.12

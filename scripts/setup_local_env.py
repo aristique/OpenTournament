@@ -4,17 +4,34 @@ from secrets import token_hex
 
 def main() -> None:
     destination = Path(__file__).resolve().parents[1] / ".env"
-    content = (
-        "COMPOSE_PROJECT_NAME=opentournament-dev\n"
-        "TOURNAMENT_PORT=8001\n"
-        f"POSTGRES_PASSWORD={token_hex(32)}\n"
-        f"APP_DB_PASSWORD={token_hex(32)}\n"
-    )
+    defaults = {
+        "COMPOSE_PROJECT_NAME": "opentournament-dev",
+        "TOURNAMENT_PORT": "8001",
+        "IDENTITY_PORT": "8002",
+        "POSTGRES_PASSWORD": token_hex(32),
+        "APP_DB_PASSWORD": token_hex(32),
+        "IDENTITY_DB_PASSWORD": token_hex(32),
+    }
+    content = "".join(f"{key}={value}\n" for key, value in defaults.items())
     try:
         with destination.open("x", encoding="utf-8", newline="\n") as output:
             output.write(content)
     except FileExistsError:
-        print("Local .env already exists; it was not changed.")
+        current = destination.read_text(encoding="utf-8")
+        existing = {
+            line.split("=", 1)[0].strip()
+            for line in current.splitlines()
+            if "=" in line and not line.lstrip().startswith("#")
+        }
+        missing = {key: value for key, value in defaults.items() if key not in existing}
+        if not missing:
+            print("Local .env already contains all settings; it was not changed.")
+            return
+        with destination.open("a", encoding="utf-8", newline="\n") as output:
+            if current and not current.endswith("\n"):
+                output.write("\n")
+            output.writelines(f"{key}={value}\n" for key, value in missing.items())
+        print("Added missing local settings; existing values were preserved.")
     else:
         print("Created local .env with generated passwords. Do not commit it.")
 
