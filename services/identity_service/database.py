@@ -15,7 +15,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.engine import URL, Connection
 
-CURRENT_SCHEMA_REVISION = "0003_sessions"
+CURRENT_SCHEMA_REVISION = "0004_email_auth"
 
 
 class SchemaNotReadyError(RuntimeError):
@@ -28,10 +28,13 @@ users = Table(
     "users",
     metadata,
     Column("id", Uuid, primary_key=True),
-    Column("login", String(32), nullable=False),
+    # Retained only for pre-email accounts; new accounts do not receive a legacy login.
+    Column("login", String(32), nullable=True),
+    Column("email", String(254), nullable=True),
     Column("display_name", String(50), nullable=False),
     Column("password_hash", Text, nullable=False),
     UniqueConstraint("login", name="uq_users_login"),
+    UniqueConstraint("email", name="uq_users_email"),
 )
 
 sessions = Table(

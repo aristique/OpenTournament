@@ -7,7 +7,11 @@ const state = {
   teams: [], teamsStatus: "idle", teamsError: "", filter: "all", card: null,
 };
 const gameLabels = { cs2: "CS2", dota2: "Dota 2", valorant: "VALORANT" };
-const gameMarks = { cs2: "CS", dota2: "D2", valorant: "V" };
+const gameMedia = {
+  cs2: { cover: "/assets/games/cs2-cover.jpg", logo: "/assets/games/cs2-logo.png" },
+  dota2: { cover: "/assets/games/dota2-cover.jpg", logo: "/assets/games/dota2-logo.png" },
+  valorant: { cover: "/assets/games/valorant-cover.png", logo: "/assets/games/valorant-logo.svg" },
+};
 let authMode = "login";
 let pendingGame = null;
 let afterLogin = false;
@@ -244,7 +248,9 @@ function renderGames() {
     $(target).replaceChildren(...state.games.map((game) => {
       const card = $("game-card-template").content.firstElementChild.cloneNode(true);
       card.querySelector(".game-card-art").dataset.game = game.code;
-      card.querySelector(".game-monogram").textContent = gameMarks[game.code] || initials(game.name);
+      const cover = card.querySelector(".game-cover");
+      cover.hidden = !gameMedia[game.code];
+      if (gameMedia[game.code]) cover.src = gameMedia[game.code].cover;
       card.querySelector("h3").textContent = game.name;
       const own = state.session && teamForGame(game.code);
       card.querySelector("p").textContent = own ? "Твоя команда уже здесь" : `${game.team_size} игроков в составе`;
@@ -282,19 +288,19 @@ function setAuthMode(mode) {
 function openAuth(mode) {
   setAuthMode(mode);
   if (!$("auth-dialog").open) $("auth-dialog").showModal();
-  $("auth-login").focus();
+  $("auth-email").focus();
 }
 
 async function submitAuth(event) {
   event.preventDefault();
   const form = $("auth-form");
   if (form.dataset.pending === "true") return;
-  const login = $("auth-login").value.trim().toLowerCase();
+  const email = $("auth-email").value.trim().toLowerCase();
   const password = $("auth-password").value;
   const displayName = $("auth-display-name").value.trim();
   const errors = {};
-  if (!/^[a-z0-9_]{3,32}$/.test(login)) errors.login = "От 3 до 32 латинских букв, цифр или знаков _.";
-  if (!password || textLength(password) > 128 || (authMode === "register" && textLength(password) < 15)) errors.password = authMode === "register" ? "Нужно от 15 до 128 символов." : "Введи пароль.";
+  if (!email || textLength(email) > 254 || $("auth-email").validity.typeMismatch || !email.split("@")[1]?.includes(".")) errors.email = "Введи адрес почты, например you@example.com.";
+  if (!password || textLength(password) > 128 || (authMode === "register" && textLength(password) < 6)) errors.password = authMode === "register" ? "Нужно от 6 до 128 символов." : "Введи пароль.";
   if (authMode === "register" && (textLength(displayName) < 2 || textLength(displayName) > 50)) errors.display_name = "Нужно от 2 до 50 символов.";
   fieldErrors(form, errors);
   formMessage("auth-message");
@@ -304,10 +310,10 @@ async function submitAuth(event) {
   busy(form, true, registering ? "Создаём аккаунт…" : "Входим…");
   try {
     if (registering) {
-      await request("/api/v1/auth/register", { method: "POST", protection: true, body: { login, password, display_name: displayName } });
+      await request("/api/v1/auth/register", { method: "POST", protection: true, body: { email, password, display_name: displayName } });
       accountCreated = true;
     }
-    const session = await request("/api/v1/auth/login", { method: "POST", protection: true, body: { login, password } });
+    const session = await request("/api/v1/auth/login", { method: "POST", protection: true, body: { email, password } });
     setSession(session);
     $("auth-password").value = "";
     $("auth-dialog").close();
@@ -323,7 +329,7 @@ async function submitAuth(event) {
       setAuthMode("login");
       formMessage("auth-message", "Аккаунт создан. Войти автоматически не получилось — введи пароль и попробуй войти.", true);
     } else {
-      formMessage("auth-message", error.code === "login_taken" ? "Этот логин уже занят. Выбери другой или войди в свой аккаунт." : error.message);
+      formMessage("auth-message", error.code === "email_taken" ? "Эта почта уже используется. Войди в свой аккаунт." : error.message);
     }
   } finally {
     busy(form, false, authMode === "register" ? "Создать аккаунт" : "Войти");
@@ -355,8 +361,15 @@ function renderGameChoices(preferred, preserveSelection = false) {
     radio.disabled = Boolean(teamForGame(game.code));
     radio.checked = game.code === selected;
     radio.setAttribute("aria-describedby", "game-code-error");
-    const mark = node("span", "game-mini", gameMarks[game.code] || initials(game.name));
+    const mark = node("span", "game-mini");
     mark.dataset.game = game.code;
+    if (gameMedia[game.code]) {
+      const image = node("img");
+      image.src = gameMedia[game.code].logo;
+      image.alt = "";
+      image.width = image.height = 18;
+      mark.append(image);
+    } else mark.textContent = initials(game.name);
     label.append(radio, mark, node("span", "game-choice-name", game.name));
     if (radio.disabled) label.append(node("span", "game-choice-note", "Команда уже есть"));
     return label;

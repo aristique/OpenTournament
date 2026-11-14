@@ -12,13 +12,13 @@ PASSWORD = "Team practice passphrase 7"
 
 
 def login_player(client: Client) -> tuple[dict[str, str], str]:
-    login = f"captain_{uuid4().hex[:12]}"
+    login = f"captain_{uuid4().hex[:12]}@example.com"
     registered = client.post(
         "/api/v1/auth/register",
-        json={"login": login, "display_name": "Ника", "password": PASSWORD},
+        json={"email": login, "display_name": "Ника", "password": PASSWORD},
     )
     assert registered.status_code == 201
-    logged = client.post("/api/v1/auth/login", json={"login": login, "password": PASSWORD})
+    logged = client.post("/api/v1/auth/login", json={"email": login, "password": PASSWORD})
     assert logged.status_code == 200
     return dict(logged.json()["user"]), str(logged.json()["csrf_token"])
 

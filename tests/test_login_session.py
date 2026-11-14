@@ -14,7 +14,11 @@ COOKIE_NAME = "opentournament_session"
 def register_account(client: Client) -> dict[str, str]:
     response = client.post(
         "/api/v1/auth/register",
-        json={"login": f"session_{uuid4().hex[:12]}", "display_name": "Ника", "password": PASSWORD},
+        json={
+            "email": f"session_{uuid4().hex[:12]}@example.com",
+            "display_name": "Ника",
+            "password": PASSWORD,
+        },
     )
     assert response.status_code == 201
     return dict(response.json())
@@ -44,7 +48,7 @@ def test_unsupported_method_keeps_error_contract_and_allow_header(identity_clien
 def test_login_creates_server_session_and_private_cookie(identity_client: Client) -> None:
     account = register_account(identity_client)
     response = identity_client.post(
-        "/api/v1/auth/login", json={"login": account["login"], "password": PASSWORD}
+        "/api/v1/auth/login", json={"email": account["email"], "password": PASSWORD}
     )
 
     assert response.status_code == 200
@@ -68,7 +72,7 @@ def test_login_creates_server_session_and_private_cookie(identity_client: Client
 def test_new_http_client_restores_current_account_from_cookie(identity_client: Client) -> None:
     account = register_account(identity_client)
     logged_in = identity_client.post(
-        "/api/v1/auth/login", json={"login": account["login"], "password": PASSWORD}
+        "/api/v1/auth/login", json={"email": account["email"], "password": PASSWORD}
     )
     assert logged_in.status_code == 200
 
@@ -94,14 +98,14 @@ def test_invalid_credentials_do_not_create_session(
     identity_client: Client, unknown_login: bool
 ) -> None:
     account = register_account(identity_client)
-    login = f"unknown_{uuid4().hex[:12]}" if unknown_login else account["login"]
+    login = f"unknown_{uuid4().hex[:12]}@example.com" if unknown_login else account["email"]
     response = identity_client.post(
-        "/api/v1/auth/login", json={"login": login, "password": "wrong password"}
+        "/api/v1/auth/login", json={"email": login, "password": "wrong password"}
     )
 
     assert response.status_code == 401
     assert response.json()["code"] == "invalid_credentials"
-    assert response.json()["message"] == "Неверный логин или пароль."
+    assert response.json()["message"] == "Неверная почта или пароль."
     assert response.json()["details"] == {}
     assert "set-cookie" not in response.headers
     assert "wrong password" not in response.text
@@ -111,7 +115,7 @@ def test_invalid_credentials_do_not_create_session(
 def test_logout_revokes_cookie_on_server(identity_client: Client) -> None:
     account = register_account(identity_client)
     logged_in = identity_client.post(
-        "/api/v1/auth/login", json={"login": account["login"], "password": PASSWORD}
+        "/api/v1/auth/login", json={"email": account["email"], "password": PASSWORD}
     )
     assert logged_in.status_code == 200
     old_secret = identity_client.cookies.get(COOKIE_NAME)
@@ -155,9 +159,9 @@ def test_credentials_require_trusted_origin_and_custom_header(
     identity_client: Client, path: str, headers: dict[str, str]
 ) -> None:
     account = register_account(identity_client)
-    payload = {"login": account["login"], "password": PASSWORD}
+    payload = {"email": account["email"], "password": PASSWORD}
     if path.endswith("register"):
-        payload["login"] = f"untrusted_{uuid4().hex[:12]}"
+        payload["email"] = f"untrusted_{uuid4().hex[:12]}@example.com"
         payload["display_name"] = "Ника"
     with Client(base_url=str(identity_client.base_url), timeout=10, trust_env=False) as untrusted:
         response = untrusted.post(path, json=payload, headers=headers)
@@ -168,7 +172,7 @@ def test_credentials_require_trusted_origin_and_custom_header(
 
 def test_successful_relogin_rotates_only_current_browser_session(identity_client: Client) -> None:
     account = register_account(identity_client)
-    credentials = {"login": account["login"], "password": PASSWORD}
+    credentials = {"email": account["email"], "password": PASSWORD}
     assert identity_client.post("/api/v1/auth/login", json=credentials).status_code == 200
     old_secret = identity_client.cookies.get(COOKIE_NAME)
     assert isinstance(old_secret, str)
@@ -203,7 +207,7 @@ def test_rate_limits_credentials_and_recovers_after_window() -> None:
             trust_env=False,
         ) as client:
             account = register_account(client)
-            wrong = {"login": account["login"], "password": "wrong password"}
+            wrong = {"email": account["email"], "password": "wrong password"}
             assert client.post("/api/v1/auth/login", json=wrong).status_code == 401
             assert client.post("/api/v1/auth/login", json=wrong).status_code == 401
             limited = client.post("/api/v1/auth/login", json=wrong)
@@ -222,7 +226,7 @@ def test_rate_limits_credentials_and_recovers_after_window() -> None:
             while time.monotonic() < deadline:
                 time.sleep(0.2)
                 response = client.post(
-                    "/api/v1/auth/login", json={"login": account["login"], "password": PASSWORD}
+                    "/api/v1/auth/login", json={"email": account["email"], "password": PASSWORD}
                 )
                 if response.status_code != 429:
                     break
@@ -232,7 +236,7 @@ def test_rate_limits_credentials_and_recovers_after_window() -> None:
             registration = client.post(
                 "/api/v1/auth/register",
                 json={
-                    "login": "limited_registration",
+                    "email": "limited_registration@example.com",
                     "display_name": "Ника",
                     "password": PASSWORD,
                 },
@@ -252,7 +256,7 @@ def test_session_expires_without_sliding_extension() -> None:
         ) as client:
             account = register_account(client)
             response = client.post(
-                "/api/v1/auth/login", json={"login": account["login"], "password": PASSWORD}
+                "/api/v1/auth/login", json={"email": account["email"], "password": PASSWORD}
             )
             assert response.status_code == 200
             expires_at = response.json()["expires_at"]
@@ -273,7 +277,7 @@ def test_database_outage_does_not_fake_logout_or_destroy_session(
     identity_client: Client, stack: ComposeStack
 ) -> None:
     account = register_account(identity_client)
-    credentials = {"login": account["login"], "password": PASSWORD}
+    credentials = {"email": account["email"], "password": PASSWORD}
     logged_in = identity_client.post("/api/v1/auth/login", json=credentials)
     assert logged_in.status_code == 200
     secret = identity_client.cookies.get(COOKIE_NAME)
@@ -300,7 +304,7 @@ def test_session_survives_api_and_database_restart(
 ) -> None:
     account = register_account(identity_client)
     logged_in = identity_client.post(
-        "/api/v1/auth/login", json={"login": account["login"], "password": PASSWORD}
+        "/api/v1/auth/login", json={"email": account["email"], "password": PASSWORD}
     )
     assert logged_in.status_code == 200
     secret = identity_client.cookies.get(COOKIE_NAME)
@@ -327,7 +331,7 @@ def test_referer_is_used_only_when_origin_is_absent(identity_client: Client) -> 
         trust_env=False,
     ) as client:
         response = client.post(
-            "/api/v1/auth/login", json={"login": account["login"], "password": PASSWORD}
+            "/api/v1/auth/login", json={"email": account["email"], "password": PASSWORD}
         )
         assert response.status_code == 200
         assert client.get("/api/v1/auth/me").json() == account
@@ -337,7 +341,7 @@ def test_referer_is_used_only_when_origin_is_absent(identity_client: Client) -> 
 def test_credentials_reject_plain_text_forms(identity_client: Client, path: str) -> None:
     response = identity_client.post(
         path,
-        content='{"login":"player","password":"credential_never_echo_42"}',
+        content='{"email":"player","password":"credential_never_echo_42"}',
         headers={"Content-Type": "text/plain"},
     )
     assert response.status_code == 403
@@ -349,7 +353,7 @@ def test_credentials_reject_plain_text_forms(identity_client: Client, path: str)
 def test_wrong_csrf_does_not_log_user_out(identity_client: Client, token: str | None) -> None:
     account = register_account(identity_client)
     logged_in = identity_client.post(
-        "/api/v1/auth/login", json={"login": account["login"], "password": PASSWORD}
+        "/api/v1/auth/login", json={"email": account["email"], "password": PASSWORD}
     )
     assert logged_in.status_code == 200
     response = identity_client.post(
@@ -364,7 +368,7 @@ def test_wrong_csrf_does_not_log_user_out(identity_client: Client, token: str | 
 def test_foreign_origin_cannot_logout_even_with_csrf(identity_client: Client) -> None:
     account = register_account(identity_client)
     logged_in = identity_client.post(
-        "/api/v1/auth/login", json={"login": account["login"], "password": PASSWORD}
+        "/api/v1/auth/login", json={"email": account["email"], "password": PASSWORD}
     )
     response = identity_client.post(
         "/api/v1/auth/logout",
@@ -393,16 +397,16 @@ def test_login_preserves_unicode_password_and_failed_login_keeps_session(
     identity_client: Client,
 ) -> None:
     password = "  Пароль для турнира 🔥  "
-    login = f"unicode_{uuid4().hex[:12]}"
+    login = f"unicode_{uuid4().hex[:12]}@example.com"
     account = identity_client.post(
-        "/api/v1/auth/register", json={"login": login, "display_name": "Ника", "password": password}
+        "/api/v1/auth/register", json={"email": login, "display_name": "Ника", "password": password}
     ).json()
     logged_in = identity_client.post(
-        "/api/v1/auth/login", json={"login": f" {login.upper()} ", "password": password}
+        "/api/v1/auth/login", json={"email": f" {login.upper()} ", "password": password}
     )
     assert logged_in.status_code == 200
     failed = identity_client.post(
-        "/api/v1/auth/login", json={"login": login, "password": password.strip()}
+        "/api/v1/auth/login", json={"email": login, "password": password.strip()}
     )
     assert failed.status_code == 401
     assert "set-cookie" not in failed.headers

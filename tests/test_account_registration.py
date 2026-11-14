@@ -8,56 +8,59 @@ from httpx2 import Client
 
 
 def test_registration_creates_account_without_exposing_credentials(identity_client: Client) -> None:
-    login = f"player_{uuid4().hex[:12]}"
+    login = f"player_{uuid4().hex[:12]}@example.com"
     response = identity_client.post(
         "/api/v1/auth/register",
-        json={"login": login, "display_name": "Ника", "password": "My tournament passphrase 7"},
+        json={"email": login, "display_name": "Ника", "password": "My tournament passphrase 7"},
     )
 
     assert response.status_code == 201
     account = response.json()
     assert UUID(account["id"]).version == 4
-    assert account == {"id": account["id"], "login": login, "display_name": "Ника"}
+    assert account == {"id": account["id"], "email": login, "display_name": "Ника"}
     assert "set-cookie" not in response.headers
 
 
-def test_registration_normalizes_login_but_preserves_display_name_case(
+def test_registration_normalizes_email_but_preserves_display_name_case(
     identity_client: Client,
 ) -> None:
     suffix = uuid4().hex[:12]
     response = identity_client.post(
         "/api/v1/auth/register",
         json={
-            "login": f"  Player_{suffix}  ",
+            "email": f"  Player_{suffix}@EXAMPLE.COM  ",
             "display_name": "  Ника Seven  ",
             "password": "My tournament passphrase 7",
         },
     )
 
     assert response.status_code == 201
-    assert response.json()["login"] == f"player_{suffix}"
+    assert response.json()["email"] == f"player_{suffix}@example.com"
     assert response.json()["display_name"] == "Ника Seven"
 
 
 @pytest.mark.parametrize(
     ("changes", "field"),
     [
-        ({"login": "ab"}, "login"),
-        ({"login": "x" * 33}, "login"),
-        ({"login": "bad-name"}, "login"),
+        ({"email": "ab"}, "email"),
+        ({"email": "x" * 255 + "@example.com"}, "email"),
+        ({"email": "bad-name"}, "email"),
+        ({"email": "player@localhost"}, "email"),
+        ({"email": "first..last@example.com"}, "email"),
+        ({"email": "first last@example.com"}, "email"),
         ({"display_name": "   "}, "display_name"),
         ({"display_name": "я" * 51}, "display_name"),
-        ({"password": "tiny-secret"}, "password"),
+        ({"password": "12345"}, "password"),
         ({"password": "x" * 129}, "password"),
         ({"password": {"secret": "credential_never_echo_42"}}, "password"),
-        ({"email": "unneeded@example.test"}, "body"),
+        ({"login": "obsolete_login"}, "body"),
     ],
 )
 def test_invalid_registration_reports_fields_without_echoing_password(
     identity_client: Client, changes: dict[str, object], field: str
 ) -> None:
     payload: dict[str, object] = {
-        "login": f"validate_{uuid4().hex[:12]}",
+        "email": f"validate_{uuid4().hex[:12]}@example.com",
         "display_name": "Ника",
         "password": "My tournament passphrase 7",
     }
@@ -74,25 +77,25 @@ def test_invalid_registration_reports_fields_without_echoing_password(
         assert payload["password"] not in response.text
 
 
-def test_registration_rejects_reused_canonical_login(identity_client: Client) -> None:
-    login = f"unique_{uuid4().hex[:12]}"
+def test_registration_rejects_reused_canonical_email(identity_client: Client) -> None:
+    login = f"unique_{uuid4().hex[:12]}@example.com"
     first = identity_client.post(
         "/api/v1/auth/register",
-        json={"login": login, "display_name": "Ника", "password": "My tournament passphrase 7"},
+        json={"email": login, "display_name": "Ника", "password": "My tournament passphrase 7"},
     )
     assert first.status_code == 201
 
     duplicate = identity_client.post(
         "/api/v1/auth/register",
         json={
-            "login": f" {login.upper()} ",
+            "email": f" {login.upper()} ",
             "display_name": "Другое имя",
             "password": "Different tournament passphrase 8",
         },
     )
 
     assert duplicate.status_code == 409
-    assert duplicate.json()["code"] == "login_taken"
+    assert duplicate.json()["code"] == "email_taken"
     assert UUID(duplicate.json()["request_id"]).version == 4
     assert "Different tournament passphrase 8" not in duplicate.text
 
@@ -101,7 +104,7 @@ def test_registration_reports_database_outage_and_recovers(
     identity_client: Client, stack: ComposeStack
 ) -> None:
     payload = {
-        "login": f"recover_{uuid4().hex[:12]}",
+        "email": f"recover_{uuid4().hex[:12]}@example.com",
         "display_name": "Ника",
         "password": "My tournament passphrase 7",
     }
@@ -125,9 +128,9 @@ def test_registration_reports_database_outage_and_recovers(
     assert identity_client.post("/api/v1/auth/register", json=payload).status_code == 201
 
 
-def test_concurrent_registrations_reserve_login_once(identity_client: Client) -> None:
+def test_concurrent_registrations_reserve_email_once(identity_client: Client) -> None:
     payload = {
-        "login": f"race_{uuid4().hex[:12]}",
+        "email": f"race_{uuid4().hex[:12]}@example.com",
         "display_name": "Ника",
         "password": "My tournament passphrase 7",
     }
@@ -154,7 +157,7 @@ def test_account_survives_database_and_identity_restart(
     identity_client: Client, stack: ComposeStack
 ) -> None:
     payload = {
-        "login": f"persist_{uuid4().hex[:12]}",
+        "email": f"persist_{uuid4().hex[:12]}@example.com",
         "display_name": "Ника",
         "password": "My tournament passphrase 7",
     }
@@ -168,7 +171,7 @@ def test_account_survives_database_and_identity_restart(
         stack.wait_for_ok(restarted_client, "/health/ready")
         response = restarted_client.post("/api/v1/auth/register", json=payload)
         assert response.status_code == 409
-        assert response.json()["code"] == "login_taken"
+        assert response.json()["code"] == "email_taken"
 
 
 def test_tournament_catalog_works_while_identity_process_is_stopped(
@@ -227,7 +230,7 @@ def test_partial_identity_migration_is_unprepared_until_upgrade_completes() -> N
             partial_stack.wait_for_ok(client, "/health/live")
             assert client.get("/health/ready").status_code == 503
             payload = {
-                "login": "partial_schema_player",
+                "email": "partial_schema_player@example.com",
                 "display_name": "Ника",
                 "password": "My tournament passphrase 7",
             }

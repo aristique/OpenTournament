@@ -16,7 +16,15 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.security import APIKeyCookie
 from psycopg.errors import UndefinedColumn, UndefinedTable
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, SecretStr, field_validator
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    EmailStr,
+    Field,
+    SecretStr,
+    field_validator,
+)
 from sqlalchemy import create_engine, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import OperationalError, ProgrammingError, SQLAlchemyError
@@ -40,23 +48,23 @@ from services.identity_service.security import (
 )
 
 
-def normalize_login(value: object) -> object:
+def normalize_email(value: object) -> object:
     return value.strip().lower() if isinstance(value, str) else value
 
 
-LoginName = Annotated[
-    str,
-    BeforeValidator(normalize_login),
-    Field(min_length=3, max_length=32, pattern=r"^[a-z0-9_]+$"),
+EmailAddress = Annotated[
+    EmailStr,
+    BeforeValidator(normalize_email),
+    Field(max_length=254),
 ]
 
 
 class Registration(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    login: LoginName
+    email: EmailAddress
     display_name: str = Field(min_length=2, max_length=50)
-    password: SecretStr = Field(min_length=15, max_length=128)
+    password: SecretStr = Field(min_length=6, max_length=128)
 
     @field_validator("display_name", mode="before")
     @classmethod
@@ -66,13 +74,13 @@ class Registration(BaseModel):
 
 class Account(BaseModel):
     id: UUID
-    login: str
+    email: str
     display_name: str
 
 
 class Login(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    login: LoginName
+    email: EmailAddress
     password: SecretStr = Field(min_length=1, max_length=128)
 
 
@@ -157,7 +165,7 @@ def create_app() -> FastAPI:
                 connection.execute(
                     select(
                         users.c.id,
-                        users.c.login,
+                        users.c.email,
                         users.c.display_name,
                         sessions.c.csrf_token,
                         sessions.c.expires_at,
@@ -167,6 +175,7 @@ def create_app() -> FastAPI:
                         sessions.c.session_hash == sha256(secret.encode()).hexdigest(),
                         sessions.c.revoked_at.is_(None),
                         sessions.c.expires_at > func.now(),
+                        users.c.email.is_not(None),
                     )
                 )
                 .mappings()
@@ -325,21 +334,21 @@ def create_app() -> FastAPI:
                     insert(users)
                     .values(
                         id=uuid4(),
-                        login=registration.login,
+                        email=registration.email,
                         display_name=registration.display_name,
                         password_hash=password_hash,
                     )
-                    .on_conflict_do_nothing(index_elements=[users.c.login])
-                    .returning(users.c.id, users.c.login, users.c.display_name)
+                    .on_conflict_do_nothing(index_elements=[users.c.email])
+                    .returning(users.c.id, users.c.email, users.c.display_name)
                 )
                 .mappings()
                 .one_or_none()
             )
         if row is None:
             response = ErrorResponse(
-                code="login_taken",
-                message="Этот логин уже занят.",
-                details={"login": "already_exists"},
+                code="email_taken",
+                message="Этот адрес почты уже используется.",
+                details={"email": "already_exists"},
                 request_id=str(uuid4()),
             )
             return JSONResponse(status_code=409, content=response.model_dump())
@@ -365,7 +374,7 @@ def create_app() -> FastAPI:
         with engine.connect() as connection:
             require_current_schema(connection)
             account = (
-                connection.execute(select(users).where(users.c.login == credentials.login))
+                connection.execute(select(users).where(users.c.email == credentials.email))
                 .mappings()
                 .one_or_none()
             )
@@ -380,7 +389,7 @@ def create_app() -> FastAPI:
         if account is None or not verified:
             error = ErrorResponse(
                 code="invalid_credentials",
-                message="Неверный логин или пароль.",
+                message="Неверная почта или пароль.",
                 details={},
                 request_id=str(uuid4()),
             )

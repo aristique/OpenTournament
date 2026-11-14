@@ -11,13 +11,13 @@ def test_single_origin_register_login_create_refresh_and_logout(stack: ComposeSt
     with Client(
         base_url=stack.base_url("web"), headers=WEB_HEADERS, timeout=12, trust_env=False
     ) as browser:
-        login = f"site_{uuid4().hex[:12]}"
+        login = f"site_{uuid4().hex[:12]}@example.com"
         registered = browser.post(
             "/api/v1/auth/register",
-            json={"login": login, "display_name": "Капитан", "password": PASSWORD},
+            json={"email": login, "display_name": "Капитан", "password": PASSWORD},
         )
         assert registered.status_code == 201
-        logged = browser.post("/api/v1/auth/login", json={"login": login, "password": PASSWORD})
+        logged = browser.post("/api/v1/auth/login", json={"email": login, "password": PASSWORD})
         assert logged.status_code == 200
         csrf = logged.json()["csrf_token"]
         assert browser.get("/api/v1/games").status_code == 200
@@ -27,6 +27,7 @@ def test_single_origin_register_login_create_refresh_and_logout(stack: ComposeSt
             headers={"X-CSRF-Token": csrf},
         )
         assert created.status_code == 201
+        assert login not in created.text
         with Client(
             base_url=str(browser.base_url), cookies=browser.cookies, timeout=12, trust_env=False
         ) as refreshed:
@@ -45,7 +46,16 @@ def test_site_and_local_assets_are_available(stack: ComposeStack) -> None:
         assert page.status_code == 200
         assert "text/html" in page.headers["content-type"]
         assert "OpenTournament" in page.text
-        for asset in ("/assets/app.js", "/assets/styles.css"):
+        for asset in (
+            "/assets/app.js",
+            "/assets/styles.css",
+            "/assets/games/cs2-cover.jpg",
+            "/assets/games/cs2-logo.png",
+            "/assets/games/dota2-cover.jpg",
+            "/assets/games/dota2-logo.png",
+            "/assets/games/valorant-cover.png",
+            "/assets/games/valorant-logo.svg",
+        ):
             assert client.get(asset).status_code == 200
 
 
@@ -132,15 +142,15 @@ def test_web_finds_recreated_team_service_without_restart(stack: ComposeStack) -
 
 
 def sign_in(client: Client) -> dict[str, object]:
-    login = f"web_{uuid4().hex[:12]}"
+    login = f"web_{uuid4().hex[:12]}@example.com"
     assert (
         client.post(
             "/api/v1/auth/register",
-            json={"login": login, "display_name": "Ника", "password": PASSWORD},
+            json={"email": login, "display_name": "Ника", "password": PASSWORD},
         ).status_code
         == 201
     )
-    response = client.post("/api/v1/auth/login", json={"login": login, "password": PASSWORD})
+    response = client.post("/api/v1/auth/login", json={"email": login, "password": PASSWORD})
     assert response.status_code == 200
     return dict(response.json())
 
