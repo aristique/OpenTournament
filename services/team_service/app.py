@@ -6,7 +6,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from uuid import UUID, uuid4
 
-from fastapi import Depends, FastAPI, Header, Request, Security
+from fastapi import Depends, FastAPI, Header, Request, Response, Security
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.security import APIKeyCookie
@@ -16,8 +16,9 @@ from sqlalchemy import create_engine, insert, select
 from sqlalchemy.dialects.postgresql import insert as insert_membership
 from sqlalchemy.exc import OperationalError, ProgrammingError, SQLAlchemyError
 from starlette.exceptions import HTTPException
+from starlette.middleware.base import RequestResponseEndpoint
 
-from services.common.browser_security import parse_origin, source_is_allowed
+from services.common.browser_security import configured_origins, source_is_allowed
 from services.team_service.database import (
     SchemaNotReadyError,
     database_url,
@@ -25,7 +26,7 @@ from services.team_service.database import (
     require_current_schema,
     teams,
 )
-from services.team_service.upstream import ServiceClient, TeamError
+from services.team_service.upstream import IdentityContext, ServiceClient, TeamError
 
 
 class CreateTeam(BaseModel):
@@ -63,9 +64,9 @@ def create_app() -> FastAPI:
     identity = ServiceClient("IDENTITY_URL")
     catalog = ServiceClient("CATALOG_URL")
     service_token = os.environ["TEAM_IDENTITY_TOKEN"]
-    allowed_origin = parse_origin(os.environ["TEAM_ALLOWED_ORIGIN"])
-    if allowed_origin is None:
-        raise RuntimeError("TEAM_ALLOWED_ORIGIN must be an HTTP(S) origin without path")
+    allowed_origins = configured_origins(
+        os.environ["TEAM_ALLOWED_ORIGIN"], os.environ.get("WEB_ALLOWED_ORIGIN", "")
+    )
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -82,6 +83,22 @@ def create_app() -> FastAPI:
     )
 
     cookie_auth = APIKeyCookie(name="opentournament_session", auto_error=False)
+
+    @app.middleware("http")
+    async def private_responses(request: Request, call_next: RequestResponseEndpoint) -> Response:
+        response = await call_next(request)
+        if request.url.path == "/api/v1/me/teams" or (
+            request.url.path == "/api/v1/teams" and request.method == "POST"
+        ):
+            response.headers["Cache-Control"] = "no-store"
+            response.headers["Vary"] = "Cookie"
+        return response
+
+    def authenticated_person(request: Request) -> IdentityContext:
+        secret = request.cookies.get("opentournament_session", "")
+        if re.fullmatch(r"[A-Za-z0-9_-]{43}", secret) is None:
+            raise TeamError(401, "session_invalid", "Войдите в учётную запись.")
+        return identity.session(secret, service_token)
 
     @app.exception_handler(TeamError)
     async def rejected(_: Request, exc: TeamError) -> JSONResponse:
@@ -175,7 +192,7 @@ def create_app() -> FastAPI:
         return {"status": "ready", "service": "team-service"}
 
     def browser_write(request: Request) -> None:
-        if not source_is_allowed(request, allowed_origin):
+        if not source_is_allowed(request, allowed_origins):
             raise TeamError(403, "csrf_failed", "Запрос не прошёл проверку источника.")
         if (
             request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
@@ -197,10 +214,7 @@ def create_app() -> FastAPI:
         request: Request,
         csrf_token: str | None = Header(default=None, alias="X-CSRF-Token"),
     ) -> Team:
-        secret = request.cookies.get("opentournament_session", "")
-        if re.fullmatch(r"[A-Za-z0-9_-]{43}", secret) is None:
-            raise TeamError(401, "session_invalid", "Войдите в учётную запись.")
-        person = identity.session(secret, service_token)
+        person = authenticated_person(request)
         if (
             csrf_token is None
             or re.fullmatch(r"[A-Za-z0-9_-]{43}", csrf_token) is None
@@ -236,6 +250,33 @@ def create_app() -> FastAPI:
             captain_id=person.user_id,
             member_ids=[person.user_id],
         )
+
+    @app.get(
+        "/api/v1/me/teams",
+        response_model=list[Team],
+        dependencies=[Security(cookie_auth)],
+        responses={code: {"model": ErrorResponse} for code in (401, 500, 503)},
+    )
+    def my_teams(request: Request) -> list[Team]:
+        person = authenticated_person(request)
+        own_memberships = memberships.alias("own_memberships")
+        own_ids = select(own_memberships.c.team_id).where(
+            own_memberships.c.user_id == person.user_id
+        )
+        result: dict[UUID, Team] = {}
+        with engine.connect() as connection:
+            require_current_schema(connection)
+            rows = connection.execute(
+                select(teams, memberships.c.user_id)
+                .select_from(teams.join(memberships))
+                .where(teams.c.id.in_(own_ids))
+                .order_by(teams.c.game_code, memberships.c.user_id)
+            ).mappings()
+            for row in rows:
+                if row["id"] not in result:
+                    result[row["id"]] = Team(**row, member_ids=[])
+                result[row["id"]].member_ids.append(row["user_id"])
+        return list(result.values())
 
     @app.get(
         "/api/v1/teams/{team_id}",

@@ -8,6 +8,7 @@
 .pytest_cache
 .ruff_cache
 tests
+web
 docs
 lessons
 reference

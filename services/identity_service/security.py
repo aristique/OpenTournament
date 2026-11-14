@@ -6,7 +6,7 @@ from time import monotonic
 
 from starlette.requests import Request
 
-from services.common.browser_security import Origin, parse_origin, source_is_allowed
+from services.common.browser_security import Origin, configured_origins, source_is_allowed
 
 
 class RequestRejected(Exception):
@@ -43,7 +43,7 @@ class RateLimiter:
 
 @dataclass(frozen=True)
 class AuthSettings:
-    allowed_origin: Origin
+    allowed_origins: tuple[Origin, ...]
     cookie_secure: bool
     session_ttl_seconds: int
     rate_limit: int
@@ -51,18 +51,19 @@ class AuthSettings:
 
     @classmethod
     def from_environment(cls) -> "AuthSettings":
-        allowed = parse_origin(os.environ.get("AUTH_ALLOWED_ORIGIN", ""))
-        if allowed is None:
-            raise RuntimeError("AUTH_ALLOWED_ORIGIN must be an HTTP(S) origin without path")
+        allowed = configured_origins(
+            os.environ.get("AUTH_ALLOWED_ORIGIN", ""), os.environ.get("WEB_ALLOWED_ORIGIN", "")
+        )
         secure = os.environ.get("SESSION_COOKIE_SECURE", "true").lower()
         if secure not in {"true", "false"}:
             raise RuntimeError("SESSION_COOKIE_SECURE must be true or false")
         cookie_secure = secure == "true"
-        if not cookie_secure and not (
-            allowed[0] == "http" and allowed[1] in {"127.0.0.1", "localhost", "::1"}
+        if not cookie_secure and any(
+            origin[0] != "http" or origin[1] not in {"127.0.0.1", "localhost", "::1"}
+            for origin in allowed
         ):
             raise RuntimeError("Insecure session cookies are allowed only for local HTTP")
-        if cookie_secure and allowed[0] != "https":
+        if cookie_secure and any(origin[0] != "https" for origin in allowed):
             raise RuntimeError("Secure session cookies require an HTTPS origin")
         try:
             ttl = int(os.environ.get("SESSION_TTL_SECONDS", "28800"))
@@ -82,12 +83,14 @@ class AuthSettings:
         return cls(allowed, cookie_secure, ttl, limit, window)
 
 
-def require_origin(request: Request, allowed: Origin) -> None:
+def require_origin(request: Request, allowed: tuple[Origin, ...]) -> None:
     if not source_is_allowed(request, allowed):
         raise RequestRejected()
 
 
-def require_public_write(request: Request, allowed: Origin, protection: str | None) -> None:
+def require_public_write(
+    request: Request, allowed: tuple[Origin, ...], protection: str | None
+) -> None:
     require_origin(request, allowed)
     content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
     if protection != "1" or content_type != "application/json":

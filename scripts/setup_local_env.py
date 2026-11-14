@@ -9,6 +9,8 @@ def main() -> None:
         "TOURNAMENT_PORT": "8001",
         "IDENTITY_PORT": "8002",
         "TEAM_PORT": "8003",
+        "WEB_PORT": "8080",
+        "WEB_ALLOWED_ORIGIN": "http://127.0.0.1:8080",
         "TEAM_ALLOWED_ORIGIN": "http://127.0.0.1:8003",
         "TEAM_IDENTITY_TOKEN": token_hex(32),
         "TEAM_DB_PASSWORD": token_hex(32),

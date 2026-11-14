@@ -135,7 +135,7 @@ def create_app() -> FastAPI:
         request: Request,
         protection: str | None = Header(default=None, alias="X-CSRF-Protection", examples=["1"]),
     ) -> None:
-        require_public_write(request, settings.allowed_origin, protection)
+        require_public_write(request, settings.allowed_origins, protection)
         rate_limiter.check(request)
 
     @app.middleware("http")
@@ -464,7 +464,7 @@ def create_app() -> FastAPI:
     def logout(
         request: Request, csrf_token: str | None = Header(default=None, alias="X-CSRF-Token")
     ) -> Response:
-        require_origin(request, settings.allowed_origin)
+        require_origin(request, settings.allowed_origins)
         session = current_session(request.cookies.get(SESSION_COOKIE_NAME, ""))
         if session is None:
             return invalid_session()

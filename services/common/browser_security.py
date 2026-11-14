@@ -26,9 +26,19 @@ def parse_origin(value: str, *, referer: bool = False) -> Origin | None:
         return None
 
 
-def source_is_allowed(request: Request, allowed: Origin) -> bool:
+def configured_origins(primary: str, web: str = "") -> tuple[Origin, ...]:
+    origins = []
+    for value in (primary, web) if web else (primary,):
+        origin = parse_origin(value)
+        if origin is None:
+            raise RuntimeError("Allowed browser origins must be HTTP(S) origins without path")
+        origins.append(origin)
+    return tuple(origins)
+
+
+def source_is_allowed(request: Request, allowed: tuple[Origin, ...]) -> bool:
     origins = request.headers.getlist("origin")
     if origins:
-        return len(origins) == 1 and parse_origin(origins[0]) == allowed
+        return len(origins) == 1 and parse_origin(origins[0]) in allowed
     referers = request.headers.getlist("referer")
-    return len(referers) == 1 and parse_origin(referers[0], referer=True) == allowed
+    return len(referers) == 1 and parse_origin(referers[0], referer=True) in allowed

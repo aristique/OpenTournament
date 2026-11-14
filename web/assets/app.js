@@ -1,0 +1,557 @@
+import { ApiError, request } from "./api.js";
+
+const $ = (id) => document.getElementById(id);
+const textLength = (value) => Array.from(value).length;
+const state = {
+  session: null, sessionStatus: "loading", games: [], gamesStatus: "loading",
+  teams: [], teamsStatus: "idle", teamsError: "", filter: "all", card: null,
+};
+const gameLabels = { cs2: "CS2", dota2: "Dota 2", valorant: "VALORANT" };
+const gameMarks = { cs2: "CS", dota2: "D2", valorant: "V" };
+let authMode = "login";
+let pendingGame = null;
+let afterLogin = false;
+let pendingDraft = null;
+let teamsVersion = 0;
+let sessionVersion = 0;
+let cardVersion = 0;
+let noticeAction = null;
+let toastTimeout;
+
+function node(tag, className, text) {
+  const element = document.createElement(tag);
+  if (className) element.className = className;
+  if (text !== undefined) element.textContent = text;
+  return element;
+}
+
+function initials(value) {
+  return Array.from(value.trim()).slice(0, 2).join("").toUpperCase();
+}
+
+function icon(name) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.classList.add("icon");
+  svg.setAttribute("aria-hidden", "true");
+  const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+  use.setAttribute("href", `/assets/icons.svg#${name}`);
+  svg.append(use);
+  return svg;
+}
+
+function toast(message) {
+  clearTimeout(toastTimeout);
+  $("toast").textContent = message;
+  $("toast").hidden = false;
+  toastTimeout = setTimeout(() => { $("toast").hidden = true; }, 5000);
+}
+
+function notice(message = "", retry = null) {
+  $("global-notice").hidden = !message;
+  $("global-notice").querySelector("p").textContent = message;
+  $("notice-retry").hidden = !retry;
+  noticeAction = retry;
+}
+
+function formMessage(id, message = "", info = false) {
+  $(id).textContent = message;
+  $(id).hidden = !message;
+  $(id).classList.toggle("info-message", info);
+}
+
+function fieldErrors(form, errors = {}) {
+  form.querySelectorAll("[data-field-error]").forEach((element) => {
+    const field = element.dataset.fieldError;
+    element.textContent = errors[field] || "";
+    const input = form.elements.namedItem(field);
+    if (input instanceof HTMLElement) input.setAttribute("aria-invalid", String(Boolean(errors[field])));
+  });
+  const first = Object.keys(errors)[0];
+  const input = first && form.elements.namedItem(first);
+  if (input instanceof HTMLElement) input.focus();
+}
+
+function busy(form, pending, label) {
+  form.dataset.pending = String(pending);
+  form.setAttribute("aria-busy", String(pending));
+  form.querySelector("button[type=submit]").disabled = pending;
+  form.querySelector("button[type=submit]").textContent = label;
+  form.closest("dialog").querySelectorAll("[data-close], [data-auth-mode]").forEach((button) => { button.disabled = pending; });
+}
+
+function setSession(session) {
+  sessionVersion += 1;
+  const changed = state.session?.user.id !== session?.user.id;
+  state.session = session;
+  state.sessionStatus = session ? "signed-in" : "guest";
+  if (changed || !session) {
+    teamsVersion += 1;
+    state.teams = [];
+    state.teamsStatus = "idle";
+    state.filter = "all";
+  }
+  renderAccount();
+  renderTeams();
+  renderFilters();
+  renderGames();
+  if (state.card) renderCard(state.card);
+}
+
+function renderAccount() {
+  $("session-loading").hidden = state.sessionStatus !== "loading";
+  $("guest-actions").hidden = state.sessionStatus === "loading" || Boolean(state.session);
+  $("user-actions").hidden = !state.session;
+  if (state.session) {
+    $("account-name").textContent = state.session.user.display_name;
+    $("account-avatar").textContent = initials(state.session.user.display_name);
+  } else {
+    $("account-name").textContent = "";
+    $("account-avatar").textContent = "";
+  }
+}
+
+async function restoreSession() {
+  const version = ++sessionVersion;
+  try {
+    const session = await request("/api/v1/auth/session");
+    if (version !== sessionVersion) return;
+    setSession(session);
+    notice();
+    await loadTeams();
+  } catch (error) {
+    if (version !== sessionVersion) return;
+    if (error.status === 401) {
+      setSession(null);
+      notice();
+    } else {
+      state.sessionStatus = "unavailable";
+      renderAccount();
+      notice("Не удалось проверить вход. Попробуй ещё раз.", restoreSession);
+      if (!state.session) {
+        state.teamsStatus = "error";
+        state.teamsError = "Сначала нужно восстановить соединение и проверить аккаунт.";
+        renderTeams();
+      }
+    }
+  }
+}
+
+async function loadGames() {
+  state.gamesStatus = "loading";
+  renderGames();
+  renderTeams();
+  try {
+    const games = await request("/api/v1/games");
+    if (!Array.isArray(games)) throw new Error("Invalid catalogue");
+    state.games = games;
+    state.gamesStatus = "ready";
+  } catch {
+    state.gamesStatus = "error";
+  }
+  renderGames();
+  renderFilters();
+  renderTeams();
+  if ($("create-dialog").open) renderGameChoices();
+}
+
+async function loadTeams() {
+  if (!state.session) return false;
+  const userId = state.session.user.id;
+  const version = ++teamsVersion;
+  state.teamsStatus = "loading";
+  renderTeams();
+  renderGames();
+  try {
+    const teams = await request("/api/v1/me/teams");
+    if (version !== teamsVersion || state.session?.user.id !== userId) return false;
+    state.teams = teams;
+    state.teamsStatus = "ready";
+    state.teamsError = "";
+    renderTeams();
+    renderGames();
+    return true;
+  } catch (error) {
+    if (version !== teamsVersion || state.session?.user.id !== userId) return false;
+    if (error.status === 401) {
+      setSession(null);
+      notice("Сессия завершилась. Войди снова, чтобы продолжить.", () => openAuth("login"));
+    } else {
+      state.teamsStatus = "error";
+      state.teamsError = "Не удалось загрузить составы. Твои команды остаются сохранены.";
+      renderTeams();
+    }
+    return false;
+  }
+}
+
+function teamForGame(code) {
+  return state.teams.find((team) => team.game_code === code);
+}
+
+function canStartCreation() {
+  return state.sessionStatus !== "loading" && state.sessionStatus !== "unavailable"
+    && state.gamesStatus === "ready" && (!state.session || state.teamsStatus === "ready");
+}
+
+function renderFilters() {
+  const filters = [{ code: "all", name: "Все игры" }, ...state.games.map((game) => ({ code: game.code, name: gameLabels[game.code] || game.name }))];
+  $("game-filters").replaceChildren(...filters.map((filter) => {
+    const button = node("button", "filter", filter.name);
+    button.setAttribute("aria-pressed", String(state.filter === filter.code));
+    button.addEventListener("click", () => { state.filter = filter.code; renderFilters(); renderTeams(); });
+    return button;
+  }));
+}
+
+function renderTeams() {
+  const signedIn = Boolean(state.session);
+  const loading = state.teamsStatus === "loading" || state.sessionStatus === "loading";
+  const error = state.teamsStatus === "error";
+  const teams = signedIn ? state.teams.filter((team) => state.filter === "all" || team.game_code === state.filter) : [];
+  $("intro-panel").hidden = signedIn;
+  $("teams-toolbar").hidden = !signedIn;
+  $("team-count").hidden = !signedIn || state.teamsStatus !== "ready";
+  $("team-count").textContent = String(state.teams.length);
+  $("teams-loading").hidden = !loading;
+  $("teams-error").hidden = !error;
+  $("teams-error-text").textContent = state.teamsError;
+  $("teams-empty").hidden = !signedIn || loading || error || teams.length > 0;
+  $("teams-grid").hidden = loading || error;
+  $("empty-title").textContent = signedIn ? (state.filter === "all" ? "Твой состав начинается здесь" : "В этой игре команды пока нет") : "Здесь будут твои команды";
+  $("empty-text").textContent = signedIn ? "Выбери игру и придумай название. Ты станешь капитаном." : "Войди в аккаунт или создай новый, чтобы начать.";
+  const allOccupied = signedIn && state.games.length > 0 && state.games.every((game) => teamForGame(game.code));
+  document.querySelectorAll("[data-create]").forEach((button) => {
+    button.disabled = Boolean(allOccupied) || !canStartCreation();
+  });
+  $("create-team-button").title = allOccupied ? "У тебя уже есть команда в каждой игре" : "";
+  $("teams-grid").replaceChildren(...teams.map((team) => {
+    const card = $("team-card-template").content.firstElementChild.cloneNode(true);
+    card.href = `/teams/${team.id}`;
+    card.querySelector(".team-card-art").dataset.game = team.game_code;
+    card.querySelector(".game-tag").textContent = gameLabels[team.game_code] || team.game_code;
+    card.querySelector(".team-card-emblem").textContent = initials(team.name);
+    card.querySelector("h3").textContent = team.name;
+    card.querySelector(".member-count").textContent = `${team.member_ids.length} / 5 игроков`;
+    card.querySelector(".captain-label").hidden = team.captain_id !== state.session.user.id;
+    card.querySelectorAll(".member-track i").forEach((slot, index) => slot.classList.toggle("occupied", index < team.member_ids.length));
+    return card;
+  }));
+}
+
+function renderGames() {
+  for (const target of ["home-games", "all-games"]) {
+    $(target).replaceChildren(...state.games.map((game) => {
+      const card = $("game-card-template").content.firstElementChild.cloneNode(true);
+      card.querySelector(".game-card-art").dataset.game = game.code;
+      card.querySelector(".game-monogram").textContent = gameMarks[game.code] || initials(game.name);
+      card.querySelector("h3").textContent = game.name;
+      const own = state.session && teamForGame(game.code);
+      card.querySelector("p").textContent = own ? "Твоя команда уже здесь" : `${game.team_size} игроков в составе`;
+      const button = card.querySelector("button");
+      button.disabled = !own && !canStartCreation();
+      button.setAttribute("aria-label", own ? `Открыть команду ${own.name}` : `Создать команду для ${game.name}`);
+      button.addEventListener("click", () => own ? go(`/teams/${own.id}`) : startCreate(game.code));
+      return card;
+    }));
+  }
+  $("games-notice").hidden = state.gamesStatus !== "error";
+  $("games-page-error").hidden = state.gamesStatus !== "error";
+  $("home-games-loading").hidden = state.gamesStatus !== "loading";
+  $("games-page-loading").hidden = state.gamesStatus !== "loading";
+}
+
+function setAuthMode(mode) {
+  authMode = mode;
+  const register = mode === "register";
+  $("display-name-field").hidden = !register;
+  $("password-hint").hidden = !register;
+  $("auth-password").autocomplete = register ? "new-password" : "current-password";
+  $("auth-password").value = "";
+  $("auth-password").type = "password";
+  $("password-toggle").setAttribute("aria-pressed", "false");
+  $("password-toggle").setAttribute("aria-label", "Показать пароль");
+  $("auth-title").textContent = register ? "Начнём с аккаунта." : "С возвращением.";
+  $("auth-description").textContent = register ? "Создай аккаунт и начни свою команду." : "Твоя команда ждёт тебя.";
+  $("auth-submit").textContent = register ? "Создать аккаунт" : "Войти";
+  document.querySelectorAll("[data-auth-mode]").forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.authMode === mode)));
+  fieldErrors($("auth-form"));
+  formMessage("auth-message");
+}
+
+function openAuth(mode) {
+  setAuthMode(mode);
+  if (!$("auth-dialog").open) $("auth-dialog").showModal();
+  $("auth-login").focus();
+}
+
+async function submitAuth(event) {
+  event.preventDefault();
+  const form = $("auth-form");
+  if (form.dataset.pending === "true") return;
+  const login = $("auth-login").value.trim().toLowerCase();
+  const password = $("auth-password").value;
+  const displayName = $("auth-display-name").value.trim();
+  const errors = {};
+  if (!/^[a-z0-9_]{3,32}$/.test(login)) errors.login = "От 3 до 32 латинских букв, цифр или знаков _.";
+  if (!password || textLength(password) > 128 || (authMode === "register" && textLength(password) < 15)) errors.password = authMode === "register" ? "Нужно от 15 до 128 символов." : "Введи пароль.";
+  if (authMode === "register" && (textLength(displayName) < 2 || textLength(displayName) > 50)) errors.display_name = "Нужно от 2 до 50 символов.";
+  fieldErrors(form, errors);
+  formMessage("auth-message");
+  if (Object.keys(errors).length) return;
+  const registering = authMode === "register";
+  let accountCreated = false;
+  busy(form, true, registering ? "Создаём аккаунт…" : "Входим…");
+  try {
+    if (registering) {
+      await request("/api/v1/auth/register", { method: "POST", protection: true, body: { login, password, display_name: displayName } });
+      accountCreated = true;
+    }
+    const session = await request("/api/v1/auth/login", { method: "POST", protection: true, body: { login, password } });
+    setSession(session);
+    $("auth-password").value = "";
+    $("auth-dialog").close();
+    notice();
+    await loadTeams();
+    toast(registering ? "Аккаунт создан. Добро пожаловать!" : "Ты вошёл в аккаунт.");
+    if (afterLogin && state.session) {
+      afterLogin = false;
+      openCreate(pendingGame);
+    }
+  } catch (error) {
+    if (accountCreated) {
+      setAuthMode("login");
+      formMessage("auth-message", "Аккаунт создан. Войти автоматически не получилось — введи пароль и попробуй войти.", true);
+    } else {
+      formMessage("auth-message", error.code === "login_taken" ? "Этот логин уже занят. Выбери другой или войди в свой аккаунт." : error.message);
+    }
+  } finally {
+    busy(form, false, authMode === "register" ? "Создать аккаунт" : "Войти");
+  }
+}
+
+function startCreate(game = state.filter === "all" ? null : state.filter) {
+  if (!canStartCreation()) return;
+  pendingGame = game;
+  if (!state.session) {
+    afterLogin = true;
+    openAuth("register");
+  } else {
+    openCreate(game);
+  }
+}
+
+function renderGameChoices(preferred, preserveSelection = false) {
+  const previous = $("create-form").querySelector("input[name=game_code]:checked")?.value;
+  const available = state.games.filter((game) => !teamForGame(game.code));
+  const desired = preferred || previous;
+  const selected = preserveSelection ? desired : available.find((game) => game.code === desired)?.code || available[0]?.code;
+  $("create-game-options").replaceChildren(...state.games.map((game) => {
+    const label = node("label", "game-choice");
+    const radio = node("input");
+    radio.type = "radio";
+    radio.name = "game_code";
+    radio.value = game.code;
+    radio.disabled = Boolean(teamForGame(game.code));
+    radio.checked = game.code === selected;
+    radio.setAttribute("aria-describedby", "game-code-error");
+    const mark = node("span", "game-mini", gameMarks[game.code] || initials(game.name));
+    mark.dataset.game = game.code;
+    label.append(radio, mark, node("span", "game-choice-name", game.name));
+    if (radio.disabled) label.append(node("span", "game-choice-note", "Команда уже есть"));
+    return label;
+  }));
+  updateCreateSubmit();
+  if (!available.length && state.gamesStatus === "ready") formMessage("create-message", "У тебя уже есть команда в каждой игре.", true);
+  if (state.gamesStatus !== "ready") formMessage("create-message", "Список игр недоступен. Закрой окно и обнови игры.", true);
+}
+
+function openCreate(game) {
+  $("create-form").reset();
+  fieldErrors($("create-form"));
+  formMessage("create-message");
+  renderGameChoices(pendingDraft?.game_code || game, Boolean(pendingDraft));
+  if (pendingDraft) {
+    $("team-name").value = pendingDraft.name;
+    pendingDraft = null;
+  }
+  if (!$("create-dialog").open) $("create-dialog").showModal();
+  $("team-name").focus();
+}
+
+function updateCreateSubmit() {
+  $("create-submit").disabled = $("create-form").dataset.pending === "true"
+    || !$("create-form").querySelector("input[name=game_code]:checked:not(:disabled)")
+    || state.gamesStatus !== "ready";
+}
+
+async function submitCreate(event) {
+  event.preventDefault();
+  const form = $("create-form");
+  if (form.dataset.pending === "true") return;
+  const name = $("team-name").value.trim();
+  const code = form.querySelector("input[name=game_code]:checked:not(:disabled)")?.value;
+  const errors = {};
+  if (textLength(name) < 2 || textLength(name) > 80) errors.name = "Нужно от 2 до 80 символов.";
+  if (!code) errors.game_code = "Выбери доступную игру.";
+  fieldErrors(form, errors);
+  formMessage("create-message");
+  if (Object.keys(errors).length) return;
+  if (!state.session) { $("create-dialog").close(); startCreate(code); return; }
+  busy(form, true, "Создаём команду…");
+  try {
+    const team = await request("/api/v1/teams", { method: "POST", csrf: state.session.csrf_token, body: { name, game_code: code } });
+    $("create-dialog").close();
+    await loadTeams();
+    go(`/teams/${team.id}`);
+    toast("Команда создана. Ты — капитан.");
+  } catch (error) {
+    if (error.status === 401) {
+      pendingDraft = { name, game_code: code };
+      pendingGame = code;
+      afterLogin = true;
+      setSession(null);
+      $("create-dialog").close();
+      openAuth("login");
+      formMessage("auth-message", "Сессия завершилась. Войди снова — название команды и выбор игры сохранены.", true);
+    } else {
+      // A failed response can arrive after a commit. Check saved teams before retrying.
+      if (error.status === 0 || error.status >= 500 || error.status === 409) {
+        const restored = await loadTeams();
+        const existing = restored && teamForGame(code);
+        if (existing && existing.name === name) {
+          $("create-dialog").close();
+          go(`/teams/${existing.id}`);
+          toast("Команда найдена в твоём списке.");
+          return;
+        }
+      }
+      if (error.status === 409) renderGameChoices(code, true);
+      formMessage("create-message", error.status === 409 ? "В этой игре у тебя уже есть команда. Закрой окно и открой её в списке." : error.message);
+    }
+  } finally {
+    busy(form, false, "Создать команду");
+    updateCreateSubmit();
+  }
+}
+
+async function logout() {
+  if (!state.session) return;
+  $("logout-button").disabled = true;
+  try {
+    await request("/api/v1/auth/logout", { method: "POST", csrf: state.session.csrf_token });
+    setSession(null);
+    notice();
+    toast("Ты вышел из аккаунта.");
+  } catch (error) {
+    if (error.status === 401) { setSession(null); notice(); }
+    else notice("Не удалось подтвердить выход. Попробуй ещё раз.", logout);
+  } finally {
+    $("logout-button").disabled = false;
+  }
+}
+
+function renderCard(team) {
+  state.card = team;
+  $("team-banner").dataset.game = team.game_code;
+  $("card-game").textContent = gameLabels[team.game_code] || team.game_code;
+  $("card-name").textContent = team.name;
+  $("card-emblem").textContent = initials(team.name);
+  $("roster-count").textContent = `${team.member_ids.length} из 5 мест занято`;
+  $("captain-badge").hidden = state.session?.user.id !== team.captain_id;
+  const slots = [];
+  for (let index = 0; index < 5; index += 1) {
+    const id = team.member_ids[index];
+    const slot = node("article", `roster-slot${id ? "" : " free-slot"}`);
+    const avatar = node("div", "player-avatar");
+    const own = state.session?.user.id === id;
+    const name = id ? (own ? state.session.user.display_name : (id === team.captain_id ? "Капитан команды" : "Игрок команды")) : "Свободное место";
+    avatar.setAttribute("aria-hidden", "true");
+    if (id) avatar.textContent = own ? initials(name) : "К";
+    else avatar.append(icon("plus"));
+    slot.append(avatar, node("h3", "", name), node("p", "", id ? (id === team.captain_id ? "Капитан" : "Участник") : `Слот ${index + 1}`));
+    slots.push(slot);
+  }
+  $("roster").replaceChildren(...slots);
+  document.title = `${team.name} — OpenTournament`;
+}
+
+async function loadCard(id) {
+  const version = ++cardVersion;
+  state.card = null;
+  $("card-loading").hidden = false;
+  $("card-error").hidden = true;
+  $("card-content").hidden = true;
+  try {
+    const team = await request(`/api/v1/teams/${id}`);
+    if (version !== cardVersion) return;
+    renderCard(team);
+    $("card-content").hidden = false;
+  } catch (error) {
+    if (version !== cardVersion) return;
+    $("card-error").hidden = false;
+    $("card-error-title").textContent = error.status === 404 ? "Команда не найдена" : "Не удалось открыть команду";
+    $("card-error-text").textContent = error.status === 404 ? "Проверь ссылку или вернись к своим командам." : "Попробуй открыть карточку ещё раз.";
+    $("card-retry").hidden = error.status === 404;
+  } finally {
+    if (version === cardVersion) $("card-loading").hidden = true;
+  }
+}
+
+function renderRoute() {
+  cardVersion += 1;
+  const path = location.pathname;
+  const match = path.match(/^\/teams\/([0-9a-f-]{36})$/i);
+  if (!match) state.card = null;
+  $("teams-page").hidden = path !== "/";
+  $("games-page").hidden = path !== "/games";
+  $("team-page").hidden = !match;
+  document.querySelectorAll("[data-nav]").forEach((link) => {
+    if ((link.dataset.nav === "games") === (path === "/games")) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  });
+  $("topbar-section").textContent = match ? "Команда / Состав" : (path === "/games" ? "Каталог дисциплин" : "Командная площадка");
+  document.title = `${path === "/games" ? "Игры" : "Мои команды"} — OpenTournament`;
+  if (match) loadCard(match[1]);
+}
+
+function go(path) {
+  history.pushState({}, "", path);
+  renderRoute();
+  window.scrollTo({ top: 0 });
+  $("main").focus({ preventScroll: true });
+}
+
+document.addEventListener("click", (event) => {
+  const link = event.target.closest("a[data-route]");
+  if (link && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.button === 0) {
+    event.preventDefault();
+    go(new URL(link.href).pathname);
+  }
+});
+document.querySelectorAll("[data-auth]").forEach((button) => button.addEventListener("click", () => { afterLogin = false; openAuth(button.dataset.auth); }));
+document.querySelectorAll("[data-auth-mode]").forEach((button) => button.addEventListener("click", () => setAuthMode(button.dataset.authMode)));
+document.querySelectorAll("[data-create]").forEach((button) => button.addEventListener("click", () => startCreate()));
+document.querySelectorAll("[data-close]").forEach((button) => button.addEventListener("click", () => $(button.dataset.close).close()));
+document.querySelectorAll("dialog").forEach((dialog) => dialog.addEventListener("cancel", (event) => { if (dialog.querySelector("form").dataset.pending === "true") event.preventDefault(); }));
+document.querySelectorAll("[data-reload-games]").forEach((button) => button.addEventListener("click", loadGames));
+$("auth-form").addEventListener("submit", submitAuth);
+$("create-form").addEventListener("submit", submitCreate);
+$("create-game-options").addEventListener("change", updateCreateSubmit);
+$("logout-button").addEventListener("click", logout);
+$("teams-retry").addEventListener("click", () => state.session ? loadTeams() : restoreSession());
+$("notice-retry").addEventListener("click", () => noticeAction?.());
+$("card-retry").addEventListener("click", renderRoute);
+$("password-toggle").addEventListener("click", () => {
+  const showing = $("auth-password").type === "password";
+  $("auth-password").type = showing ? "text" : "password";
+  $("password-toggle").setAttribute("aria-label", showing ? "Скрыть пароль" : "Показать пароль");
+  $("password-toggle").setAttribute("aria-pressed", String(showing));
+});
+window.addEventListener("popstate", renderRoute);
+renderRoute();
+renderFilters();
+renderAccount();
+renderTeams();
+renderGames();
+restoreSession();
+loadGames();
