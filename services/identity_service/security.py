@@ -3,11 +3,10 @@ from dataclasses import dataclass
 from math import ceil
 from threading import Lock
 from time import monotonic
-from urllib.parse import urlsplit
 
 from starlette.requests import Request
 
-Origin = tuple[str, str, int]
+from services.common.browser_security import Origin, parse_origin, source_is_allowed
 
 
 class RequestRejected(Exception):
@@ -42,27 +41,6 @@ class RateLimiter:
             self._buckets[key] = started, count + 1
 
 
-def _origin(value: str, *, referer: bool = False) -> Origin | None:
-    if any(character.isspace() for character in value):
-        return None
-    try:
-        parsed = urlsplit(value)
-        if (
-            parsed.scheme not in {"http", "https"}
-            or not parsed.hostname
-            or parsed.username is not None
-            or parsed.password is not None
-            or (not referer and (parsed.path or parsed.query or parsed.fragment))
-        ):
-            return None
-        port = parsed.port if parsed.port is not None else (443 if parsed.scheme == "https" else 80)
-        if not 1 <= port <= 65535:
-            return None
-        return parsed.scheme, parsed.hostname, port
-    except ValueError:
-        return None
-
-
 @dataclass(frozen=True)
 class AuthSettings:
     allowed_origin: Origin
@@ -73,7 +51,7 @@ class AuthSettings:
 
     @classmethod
     def from_environment(cls) -> "AuthSettings":
-        allowed = _origin(os.environ.get("AUTH_ALLOWED_ORIGIN", ""))
+        allowed = parse_origin(os.environ.get("AUTH_ALLOWED_ORIGIN", ""))
         if allowed is None:
             raise RuntimeError("AUTH_ALLOWED_ORIGIN must be an HTTP(S) origin without path")
         secure = os.environ.get("SESSION_COOKIE_SECURE", "true").lower()
@@ -105,13 +83,7 @@ class AuthSettings:
 
 
 def require_origin(request: Request, allowed: Origin) -> None:
-    origins = request.headers.getlist("origin")
-    if origins:
-        valid = len(origins) == 1 and _origin(origins[0]) == allowed
-    else:
-        referers = request.headers.getlist("referer")
-        valid = len(referers) == 1 and _origin(referers[0], referer=True) == allowed
-    if not valid:
+    if not source_is_allowed(request, allowed):
         raise RequestRejected()
 
 

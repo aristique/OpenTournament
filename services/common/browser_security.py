@@ -2,8 +2,6 @@ from urllib.parse import urlsplit
 
 from starlette.requests import Request
 
-from services.team_service.upstream import TeamError
-
 Origin = tuple[str, str, int]
 
 
@@ -28,12 +26,9 @@ def parse_origin(value: str, *, referer: bool = False) -> Origin | None:
         return None
 
 
-def require_origin(request: Request, allowed: Origin) -> None:
+def source_is_allowed(request: Request, allowed: Origin) -> bool:
     origins = request.headers.getlist("origin")
     if origins:
-        valid = len(origins) == 1 and parse_origin(origins[0]) == allowed
-    else:
-        referers = request.headers.getlist("referer")
-        valid = len(referers) == 1 and parse_origin(referers[0], referer=True) == allowed
-    if not valid:
-        raise TeamError(403, "csrf_failed", "Запрос не прошёл проверку источника.")
+        return len(origins) == 1 and parse_origin(origins[0]) == allowed
+    referers = request.headers.getlist("referer")
+    return len(referers) == 1 and parse_origin(referers[0], referer=True) == allowed

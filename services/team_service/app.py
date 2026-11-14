@@ -17,6 +17,7 @@ from sqlalchemy.dialects.postgresql import insert as insert_membership
 from sqlalchemy.exc import OperationalError, ProgrammingError, SQLAlchemyError
 from starlette.exceptions import HTTPException
 
+from services.common.browser_security import parse_origin, source_is_allowed
 from services.team_service.database import (
     SchemaNotReadyError,
     database_url,
@@ -24,7 +25,6 @@ from services.team_service.database import (
     require_current_schema,
     teams,
 )
-from services.team_service.security import parse_origin, require_origin
 from services.team_service.upstream import ServiceClient, TeamError
 
 
@@ -85,13 +85,20 @@ def create_app() -> FastAPI:
 
     @app.exception_handler(TeamError)
     async def rejected(_: Request, exc: TeamError) -> JSONResponse:
+        request_id = str(uuid4())
+        if exc.status >= 500:
+            logging.getLogger(__name__).warning(
+                "Dependency error; service=team-service; request_id=%s; code=%s",
+                request_id,
+                exc.code,
+            )
         return JSONResponse(
             status_code=exc.status,
             content={
                 "code": exc.code,
                 "message": exc.message,
                 "details": {},
-                "request_id": str(uuid4()),
+                "request_id": request_id,
             },
         )
 
@@ -168,7 +175,8 @@ def create_app() -> FastAPI:
         return {"status": "ready", "service": "team-service"}
 
     def browser_write(request: Request) -> None:
-        require_origin(request, allowed_origin)
+        if not source_is_allowed(request, allowed_origin):
+            raise TeamError(403, "csrf_failed", "Запрос не прошёл проверку источника.")
         if (
             request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
             != "application/json"
