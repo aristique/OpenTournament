@@ -12,6 +12,10 @@ import pytest
 from httpx2 import Client, HTTPError
 
 ROOT = Path(__file__).resolve().parents[1]
+IDENTITY_HEADERS = {
+    "Origin": "http://127.0.0.1:8002",
+    "X-CSRF-Protection": "1",
+}
 
 
 @dataclass
@@ -63,7 +67,7 @@ class ComposeStack:
 
 
 @contextmanager
-def compose_project() -> Iterator[ComposeStack]:
+def compose_project(*, settings: dict[str, str] | None = None) -> Iterator[ComposeStack]:
     project = f"opentournament-test-{uuid4().hex[:12]}"
     environment = dict(
         os.environ,
@@ -73,7 +77,13 @@ def compose_project() -> Iterator[ComposeStack]:
         POSTGRES_PASSWORD=secrets.token_hex(32),
         APP_DB_PASSWORD=secrets.token_hex(32),
         IDENTITY_DB_PASSWORD=secrets.token_hex(32),
+        AUTH_ALLOWED_ORIGIN="http://127.0.0.1:8002",
+        SESSION_COOKIE_SECURE="false",
+        SESSION_TTL_SECONDS="28800",
+        AUTH_RATE_LIMIT="1000",
+        AUTH_RATE_WINDOW_SECONDS="60",
     )
+    environment.update(settings or {})
     test_stack = ComposeStack(project, environment)
     try:
         yield test_stack
@@ -105,5 +115,7 @@ def client(stack: ComposeStack) -> Iterator[Client]:
 
 @pytest.fixture
 def identity_client(stack: ComposeStack) -> Iterator[Client]:
-    with Client(base_url=stack.base_url("identity"), timeout=10, trust_env=False) as test_client:
+    with Client(
+        base_url=stack.base_url("identity"), headers=IDENTITY_HEADERS, timeout=10, trust_env=False
+    ) as test_client:
         yield test_client

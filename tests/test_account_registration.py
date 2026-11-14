@@ -3,7 +3,7 @@ from threading import Barrier
 from uuid import UUID, uuid4
 
 import pytest
-from conftest import ComposeStack, compose_project
+from conftest import IDENTITY_HEADERS, ComposeStack, compose_project
 from httpx2 import Client
 
 
@@ -134,7 +134,12 @@ def test_concurrent_registrations_reserve_login_once(identity_client: Client) ->
     barrier = Barrier(2, timeout=10)
 
     def register() -> int:
-        with Client(base_url=str(identity_client.base_url), timeout=15, trust_env=False) as client:
+        with Client(
+            base_url=str(identity_client.base_url),
+            headers=IDENTITY_HEADERS,
+            timeout=15,
+            trust_env=False,
+        ) as client:
             barrier.wait()
             return client.post("/api/v1/auth/register", json=payload).status_code
 
@@ -158,7 +163,7 @@ def test_account_survives_database_and_identity_restart(
     stack.run("restart", "postgres", "identity")
     # Docker may assign a different random host port when restarting the API.
     with Client(
-        base_url=stack.base_url("identity"), timeout=10, trust_env=False
+        base_url=stack.base_url("identity"), headers=IDENTITY_HEADERS, timeout=10, trust_env=False
     ) as restarted_client:
         stack.wait_for_ok(restarted_client, "/health/ready")
         response = restarted_client.post("/api/v1/auth/register", json=payload)
@@ -214,7 +219,10 @@ def test_partial_identity_migration_is_unprepared_until_upgrade_completes() -> N
         )
         partial_stack.run("up", "--build", "--detach", "--no-deps", "identity")
         with Client(
-            base_url=partial_stack.base_url("identity"), timeout=10, trust_env=False
+            base_url=partial_stack.base_url("identity"),
+            headers=IDENTITY_HEADERS,
+            timeout=10,
+            trust_env=False,
         ) as client:
             partial_stack.wait_for_ok(client, "/health/live")
             assert client.get("/health/ready").status_code == 503

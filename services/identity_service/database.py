@@ -1,9 +1,21 @@
 import os
 
-from sqlalchemy import Column, MetaData, String, Table, Text, UniqueConstraint, Uuid, text
+from sqlalchemy import (
+    Column,
+    DateTime,
+    ForeignKey,
+    MetaData,
+    String,
+    Table,
+    Text,
+    UniqueConstraint,
+    Uuid,
+    func,
+    text,
+)
 from sqlalchemy.engine import URL, Connection
 
-CURRENT_SCHEMA_REVISION = "0002_unique_logins"
+CURRENT_SCHEMA_REVISION = "0003_sessions"
 
 
 class SchemaNotReadyError(RuntimeError):
@@ -20,6 +32,17 @@ users = Table(
     Column("display_name", String(50), nullable=False),
     Column("password_hash", Text, nullable=False),
     UniqueConstraint("login", name="uq_users_login"),
+)
+
+sessions = Table(
+    "sessions",
+    metadata,
+    Column("session_hash", String(64), primary_key=True),
+    Column("user_id", Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False),
+    Column("csrf_token", String(64), nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    Column("expires_at", DateTime(timezone=True), nullable=False),
+    Column("revoked_at", DateTime(timezone=True), nullable=True),
 )
 
 

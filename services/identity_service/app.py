@@ -1,23 +1,39 @@
 import logging
+import re
+import secrets
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import datetime, timedelta
+from hashlib import sha256
 from uuid import UUID, uuid4
 
 from argon2 import PasswordHasher
-from fastapi import FastAPI, Request
+from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
+from fastapi import Depends, FastAPI, Header, Request, Response, Security
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from fastapi.security import APIKeyCookie
 from psycopg.errors import UndefinedColumn, UndefinedTable
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import OperationalError, ProgrammingError, SQLAlchemyError
+from starlette.middleware.base import RequestResponseEndpoint
 
 from services.identity_service.database import (
     SchemaNotReadyError,
     database_url,
     require_current_schema,
+    sessions,
     users,
+)
+from services.identity_service.security import (
+    AuthSettings,
+    RateLimiter,
+    RateLimitExceeded,
+    RequestRejected,
+    require_origin,
+    require_public_write,
 )
 
 
@@ -45,11 +61,31 @@ class Account(BaseModel):
     display_name: str
 
 
+class Login(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    login: str = Field(min_length=3, max_length=32, pattern=r"^[a-z0-9_]+$")
+    password: SecretStr = Field(min_length=1, max_length=128)
+
+    @field_validator("login", mode="before")
+    @classmethod
+    def normalize_login(cls, value: object) -> object:
+        return value.strip().lower() if isinstance(value, str) else value
+
+
+class SessionInfo(BaseModel):
+    user: Account
+    csrf_token: str
+    expires_at: datetime
+
+
 class ErrorResponse(BaseModel):
     code: str
     message: str
     details: dict[str, str]
     request_id: str
+
+
+SESSION_COOKIE_NAME = "opentournament_session"
 
 
 def create_app() -> FastAPI:
@@ -66,8 +102,76 @@ def create_app() -> FastAPI:
         finally:
             engine.dispose()
 
-    app = FastAPI(title="OpenTournament: identity service", version="0.3.0", lifespan=lifespan)
+    app = FastAPI(
+        title="OpenTournament: identity service",
+        version="0.4.0",
+        lifespan=lifespan,
+        swagger_ui_parameters={"withCredentials": True},
+    )
+    cookie_auth = APIKeyCookie(name=SESSION_COOKIE_NAME, auto_error=False)
     password_hasher = PasswordHasher()
+    dummy_password_hash = password_hasher.hash(secrets.token_urlsafe(32))
+    settings = AuthSettings.from_environment()
+    rate_limiter = RateLimiter(settings.rate_limit, settings.rate_window_seconds)
+
+    def public_write(
+        request: Request,
+        protection: str | None = Header(default=None, alias="X-CSRF-Protection", examples=["1"]),
+    ) -> None:
+        require_public_write(request, settings.allowed_origin, protection)
+        rate_limiter.check(request)
+
+    @app.middleware("http")
+    async def private_auth_responses(
+        request: Request, call_next: RequestResponseEndpoint
+    ) -> Response:
+        response = await call_next(request)
+        if request.url.path.startswith("/api/v1/auth/"):
+            response.headers["Cache-Control"] = "no-store"
+            response.headers["Vary"] = "Cookie"
+        return response
+
+    def current_session(request: Request) -> SessionInfo | None:
+        secret = request.cookies.get(SESSION_COOKIE_NAME, "")
+        if re.fullmatch(r"[A-Za-z0-9_-]{43}", secret) is None:
+            return None
+        with engine.connect() as connection:
+            require_current_schema(connection)
+            row = (
+                connection.execute(
+                    select(
+                        users.c.id,
+                        users.c.login,
+                        users.c.display_name,
+                        sessions.c.csrf_token,
+                        sessions.c.expires_at,
+                    )
+                    .select_from(sessions.join(users, sessions.c.user_id == users.c.id))
+                    .where(
+                        sessions.c.session_hash == sha256(secret.encode()).hexdigest(),
+                        sessions.c.revoked_at.is_(None),
+                        sessions.c.expires_at > func.now(),
+                    )
+                )
+                .mappings()
+                .one_or_none()
+            )
+        if row is None:
+            return None
+        return SessionInfo(
+            user=Account.model_validate(row),
+            csrf_token=row["csrf_token"],
+            expires_at=row["expires_at"],
+        )
+
+    def invalid_session() -> JSONResponse:
+        error = ErrorResponse(
+            code="session_invalid",
+            message="Войдите в учётную запись.",
+            details={},
+            request_id=str(uuid4()),
+        )
+        return JSONResponse(status_code=401, content=error.model_dump())
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(_: Request, exc: RequestValidationError) -> JSONResponse:
@@ -82,11 +186,52 @@ def create_app() -> FastAPI:
             details[field] = error["msg"]
         response = ErrorResponse(
             code="validation_error",
-            message="Проверьте данные регистрации.",
+            message="Проверьте данные запроса.",
             details=details,
             request_id=str(uuid4()),
         )
         return JSONResponse(status_code=422, content=response.model_dump())
+
+    @app.exception_handler(RequestRejected)
+    async def rejected_request(_: Request, exc: RequestRejected) -> JSONResponse:
+        error = ErrorResponse(
+            code="csrf_failed",
+            message="Запрос не прошёл проверку источника.",
+            details={},
+            request_id=str(uuid4()),
+        )
+        return JSONResponse(status_code=403, content=error.model_dump())
+
+    @app.exception_handler(RateLimitExceeded)
+    async def too_many_attempts(_: Request, exc: RateLimitExceeded) -> JSONResponse:
+        error = ErrorResponse(
+            code="rate_limited",
+            message="Слишком много попыток. Повторите позже.",
+            details={},
+            request_id=str(uuid4()),
+        )
+        return JSONResponse(
+            status_code=429,
+            content=error.model_dump(),
+            headers={"Retry-After": str(exc.retry_after)},
+        )
+
+    @app.exception_handler(InvalidHashError)
+    @app.exception_handler(VerificationError)
+    async def invalid_stored_hash(_: Request, exc: Exception) -> JSONResponse:
+        request_id = str(uuid4())
+        logging.getLogger(__name__).error(
+            "Credential verification failed; request_id=%s; error_type=%s",
+            request_id,
+            type(exc).__name__,
+        )
+        error = ErrorResponse(
+            code="internal_error",
+            message="Не удалось обработать запрос.",
+            details={},
+            request_id=request_id,
+        )
+        return JSONResponse(status_code=500, content=error.model_dump())
 
     @app.exception_handler(SchemaNotReadyError)
     @app.exception_handler(SQLAlchemyError)
@@ -125,15 +270,19 @@ def create_app() -> FastAPI:
         with engine.connect() as connection:
             require_current_schema(connection)
             connection.execute(select(users).limit(0))
+            connection.execute(select(sessions).limit(0))
         return {"status": "ready", "service": "identity-service"}
 
     @app.post(
         "/api/v1/auth/register",
         status_code=201,
         response_model=Account,
+        dependencies=[Depends(public_write)],
         responses={
+            403: {"model": ErrorResponse},
             409: {"model": ErrorResponse},
             422: {"model": ErrorResponse},
+            429: {"model": ErrorResponse},
             503: {"model": ErrorResponse},
             500: {"model": ErrorResponse},
         },
@@ -166,5 +315,163 @@ def create_app() -> FastAPI:
             )
             return JSONResponse(status_code=409, content=response.model_dump())
         return Account.model_validate(row)
+
+    @app.post(
+        "/api/v1/auth/login",
+        response_model=SessionInfo,
+        dependencies=[Depends(public_write)],
+        responses={
+            401: {"model": ErrorResponse},
+            403: {"model": ErrorResponse},
+            422: {"model": ErrorResponse},
+            429: {"model": ErrorResponse},
+            503: {"model": ErrorResponse},
+            500: {"model": ErrorResponse},
+        },
+    )
+    def login(
+        credentials: Login, response: Response, request: Request
+    ) -> SessionInfo | JSONResponse:
+        with engine.connect() as connection:
+            require_current_schema(connection)
+            account = (
+                connection.execute(select(users).where(users.c.login == credentials.login))
+                .mappings()
+                .one_or_none()
+            )
+        verified = False
+        try:
+            verified = password_hasher.verify(
+                account["password_hash"] if account is not None else dummy_password_hash,
+                credentials.password.get_secret_value(),
+            )
+        except VerifyMismatchError:
+            pass
+        if account is None or not verified:
+            error = ErrorResponse(
+                code="invalid_credentials",
+                message="Неверный логин или пароль.",
+                details={},
+                request_id=str(uuid4()),
+            )
+            return JSONResponse(status_code=401, content=error.model_dump())
+        secret = secrets.token_urlsafe(32)
+        csrf_token = secrets.token_urlsafe(32)
+        with engine.begin() as connection:
+            require_current_schema(connection)
+            old_secret = request.cookies.get(SESSION_COOKIE_NAME, "")
+            if re.fullmatch(r"[A-Za-z0-9_-]{43}", old_secret) is not None:
+                connection.execute(
+                    update(sessions)
+                    .where(
+                        sessions.c.session_hash == sha256(old_secret.encode()).hexdigest(),
+                        sessions.c.revoked_at.is_(None),
+                    )
+                    .values(revoked_at=func.now())
+                )
+            expires_at = connection.execute(
+                insert(sessions)
+                .values(
+                    session_hash=sha256(secret.encode()).hexdigest(),
+                    user_id=account["id"],
+                    csrf_token=csrf_token,
+                    expires_at=func.now() + timedelta(seconds=settings.session_ttl_seconds),
+                )
+                .returning(sessions.c.expires_at)
+            ).scalar_one()
+        response.set_cookie(
+            SESSION_COOKIE_NAME,
+            secret,
+            httponly=True,
+            secure=settings.cookie_secure,
+            samesite="lax",
+            path="/",
+        )
+        return SessionInfo(
+            user=Account.model_validate(account), csrf_token=csrf_token, expires_at=expires_at
+        )
+
+    @app.get(
+        "/api/v1/auth/session",
+        response_model=SessionInfo,
+        dependencies=[Security(cookie_auth)],
+        responses={
+            401: {"model": ErrorResponse},
+            503: {"model": ErrorResponse},
+            500: {"model": ErrorResponse},
+        },
+    )
+    def get_session(request: Request) -> SessionInfo | JSONResponse:
+        session = current_session(request)
+        return session if session is not None else invalid_session()
+
+    @app.get(
+        "/api/v1/auth/me",
+        response_model=Account,
+        dependencies=[Security(cookie_auth)],
+        responses={
+            401: {"model": ErrorResponse},
+            503: {"model": ErrorResponse},
+            500: {"model": ErrorResponse},
+        },
+    )
+    def get_me(request: Request) -> Account | JSONResponse:
+        session = current_session(request)
+        return session.user if session is not None else invalid_session()
+
+    @app.post(
+        "/api/v1/auth/logout",
+        status_code=204,
+        dependencies=[Security(cookie_auth)],
+        responses={
+            401: {"model": ErrorResponse},
+            403: {"model": ErrorResponse},
+            422: {"model": ErrorResponse},
+            503: {"model": ErrorResponse},
+            500: {"model": ErrorResponse},
+        },
+    )
+    def logout(
+        request: Request, csrf_token: str | None = Header(default=None, alias="X-CSRF-Token")
+    ) -> Response:
+        require_origin(request, settings.allowed_origin)
+        session = current_session(request)
+        if session is None:
+            return invalid_session()
+        if (
+            csrf_token is None
+            or re.fullmatch(r"[A-Za-z0-9_-]{43}", csrf_token) is None
+            or not secrets.compare_digest(csrf_token, session.csrf_token)
+        ):
+            error = ErrorResponse(
+                code="csrf_failed",
+                message="Запрос не прошёл проверку источника.",
+                details={},
+                request_id=str(uuid4()),
+            )
+            return JSONResponse(status_code=403, content=error.model_dump())
+        secret = request.cookies[SESSION_COOKIE_NAME]
+        with engine.begin() as connection:
+            require_current_schema(connection)
+            result = connection.execute(
+                update(sessions)
+                .where(
+                    sessions.c.session_hash == sha256(secret.encode()).hexdigest(),
+                    sessions.c.revoked_at.is_(None),
+                    sessions.c.expires_at > func.now(),
+                )
+                .values(revoked_at=func.now())
+            )
+            if result.rowcount != 1:
+                return invalid_session()
+        response = Response(status_code=204)
+        response.delete_cookie(
+            SESSION_COOKIE_NAME,
+            path="/",
+            httponly=True,
+            secure=settings.cookie_secure,
+            samesite="lax",
+        )
+        return response
 
     return app

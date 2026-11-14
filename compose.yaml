@@ -80,8 +80,14 @@ services:
 
   identity:
     build: .
-    environment: *identity-database-environment
-    command: ["python", "-m", "uvicorn", "services.identity_service.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      <<: *identity-database-environment
+      AUTH_ALLOWED_ORIGIN: ${AUTH_ALLOWED_ORIGIN:-http://127.0.0.1:8002}
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-false}
+      SESSION_TTL_SECONDS: ${SESSION_TTL_SECONDS:-28800}
+      AUTH_RATE_LIMIT: ${AUTH_RATE_LIMIT:-30}
+      AUTH_RATE_WINDOW_SECONDS: ${AUTH_RATE_WINDOW_SECONDS:-60}
+    command: ["python", "-m", "uvicorn", "services.identity_service.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--no-proxy-headers"]
     ports:
       - "127.0.0.1:${IDENTITY_PORT:-8002}:8000"
     depends_on:
