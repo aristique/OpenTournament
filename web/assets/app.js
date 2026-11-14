@@ -582,7 +582,47 @@ async function loadCard(id) {
   }
 }
 
+function revealHeader() {
+  document.documentElement.classList.remove("header-hidden");
+}
+
+function setupScrollHeader() {
+  const topbar = document.querySelector(".topbar");
+  const sidebar = document.querySelector(".sidebar");
+  let previousY = Math.max(0, window.scrollY);
+  let downwardDistance = 0;
+  let hideAfter;
+
+  function updateBounds() {
+    hideAfter = topbar.offsetHeight + (window.matchMedia("(max-width:850px)").matches ? sidebar.offsetHeight : 0);
+    previousY = Math.max(0, window.scrollY);
+    downwardDistance = 0;
+    revealHeader();
+  }
+
+  window.addEventListener("scroll", () => {
+    // Clamp elastic overscroll so a bounce is not mistaken for a change of direction.
+    const bottom = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+    const y = Math.min(bottom, Math.max(0, window.scrollY));
+    const movement = y - previousY;
+    previousY = y;
+    if (document.querySelector("dialog[open]")) return;
+    if (y <= hideAfter || movement < 0 || topbar.querySelector(":focus-visible") || sidebar.querySelector(":focus-visible")) {
+      downwardDistance = 0;
+      revealHeader();
+    } else if (movement > 0) {
+      downwardDistance += movement;
+      if (downwardDistance >= 8) document.documentElement.classList.add("header-hidden");
+    }
+  }, { passive: true });
+  topbar.addEventListener("focusin", revealHeader);
+  sidebar.addEventListener("focusin", revealHeader);
+  window.addEventListener("resize", updateBounds);
+  updateBounds();
+}
+
 function renderRoute() {
+  revealHeader();
   cardVersion += 1;
   const path = location.pathname;
   const match = path.match(/^\/teams\/([0-9a-f-]{36})$/i);
@@ -634,6 +674,7 @@ $("password-toggle").addEventListener("click", () => {
   $("password-toggle").setAttribute("aria-pressed", String(showing));
 });
 window.addEventListener("popstate", renderRoute);
+setupScrollHeader();
 renderRoute();
 renderFilters();
 renderAccount();
