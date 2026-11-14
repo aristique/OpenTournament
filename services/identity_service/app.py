@@ -1,4 +1,5 @@
 import logging
+import os
 import re
 import secrets
 from collections.abc import AsyncIterator
@@ -81,6 +82,16 @@ class SessionInfo(BaseModel):
     expires_at: datetime
 
 
+class SessionLookup(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    session_token: SecretStr = Field(min_length=1, max_length=128)
+
+
+class IdentityContext(BaseModel):
+    user_id: UUID
+    csrf_token: str
+
+
 class ErrorResponse(BaseModel):
     code: str
     message: str
@@ -115,6 +126,9 @@ def create_app() -> FastAPI:
     password_hasher = PasswordHasher()
     dummy_password_hash = password_hasher.hash(secrets.token_urlsafe(32))
     settings = AuthSettings.from_environment()
+    service_token = os.environ["TEAM_IDENTITY_TOKEN"]
+    if re.fullmatch(r"[a-f0-9]{64}", service_token) is None:
+        raise RuntimeError("TEAM_IDENTITY_TOKEN must contain 64 lowercase hexadecimal characters")
     rate_limiter = RateLimiter(settings.rate_limit, settings.rate_window_seconds)
 
     def public_write(
@@ -129,13 +143,12 @@ def create_app() -> FastAPI:
         request: Request, call_next: RequestResponseEndpoint
     ) -> Response:
         response = await call_next(request)
-        if request.url.path.startswith("/api/v1/auth/"):
+        if request.url.path.startswith(("/api/v1/auth/", "/internal/")):
             response.headers["Cache-Control"] = "no-store"
             response.headers["Vary"] = "Cookie"
         return response
 
-    def current_session(request: Request) -> SessionInfo | None:
-        secret = request.cookies.get(SESSION_COOKIE_NAME, "")
+    def current_session(secret: str) -> SessionInfo | None:
         if re.fullmatch(r"[A-Za-z0-9_-]{43}", secret) is None:
             return None
         with engine.connect() as connection:
@@ -419,7 +432,7 @@ def create_app() -> FastAPI:
         },
     )
     def get_session(request: Request) -> SessionInfo | JSONResponse:
-        session = current_session(request)
+        session = current_session(request.cookies.get(SESSION_COOKIE_NAME, ""))
         return session if session is not None else invalid_session()
 
     @app.get(
@@ -433,7 +446,7 @@ def create_app() -> FastAPI:
         },
     )
     def get_me(request: Request) -> Account | JSONResponse:
-        session = current_session(request)
+        session = current_session(request.cookies.get(SESSION_COOKIE_NAME, ""))
         return session.user if session is not None else invalid_session()
 
     @app.post(
@@ -452,7 +465,7 @@ def create_app() -> FastAPI:
         request: Request, csrf_token: str | None = Header(default=None, alias="X-CSRF-Token")
     ) -> Response:
         require_origin(request, settings.allowed_origin)
-        session = current_session(request)
+        session = current_session(request.cookies.get(SESSION_COOKIE_NAME, ""))
         if session is None:
             return invalid_session()
         if (
@@ -490,5 +503,27 @@ def create_app() -> FastAPI:
             samesite="lax",
         )
         return response
+
+    def require_service(
+        token: str | None = Header(default=None, alias="X-Service-Token"),
+    ) -> None:
+        if (
+            token is None
+            or re.fullmatch(r"[a-f0-9]{64}", token) is None
+            or not secrets.compare_digest(token, service_token)
+        ):
+            raise RequestRejected()
+
+    @app.post(
+        "/internal/v1/sessions/introspect",
+        response_model=IdentityContext,
+        dependencies=[Depends(require_service)],
+        include_in_schema=False,
+    )
+    def introspect(lookup: SessionLookup) -> IdentityContext | JSONResponse:
+        session = current_session(lookup.session_token.get_secret_value())
+        if session is None:
+            return invalid_session()
+        return IdentityContext(user_id=session.user.id, csrf_token=session.csrf_token)
 
     return app

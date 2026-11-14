@@ -16,6 +16,7 @@ IDENTITY_HEADERS = {
     "Origin": "http://127.0.0.1:8002",
     "X-CSRF-Protection": "1",
 }
+TEAM_HEADERS = {"Origin": "http://127.0.0.1:8003"}
 
 
 @dataclass
@@ -36,7 +37,13 @@ class ComposeStack:
         )
         if result.returncode:
             output = result.stdout + result.stderr
-            for name in ("POSTGRES_PASSWORD", "APP_DB_PASSWORD", "IDENTITY_DB_PASSWORD"):
+            for name in (
+                "POSTGRES_PASSWORD",
+                "APP_DB_PASSWORD",
+                "IDENTITY_DB_PASSWORD",
+                "TEAM_DB_PASSWORD",
+                "TEAM_IDENTITY_TOKEN",
+            ):
                 output = output.replace(self.environment[name], "<redacted>")
             raise RuntimeError(f"Compose {' '.join(arguments)} failed:\n{output}")
         return result.stdout.strip()
@@ -74,6 +81,12 @@ def compose_project(*, settings: dict[str, str] | None = None) -> Iterator[Compo
         COMPOSE_PROJECT_NAME=project,
         TOURNAMENT_PORT="0",
         IDENTITY_PORT="0",
+        TEAM_PORT="0",
+        TEAM_ALLOWED_ORIGIN="http://127.0.0.1:8003",
+        TEAM_DB_PASSWORD=secrets.token_hex(32),
+        TEAM_IDENTITY_TOKEN=secrets.token_hex(32),
+        IDENTITY_URL="http://identity:8000",
+        CATALOG_URL="http://tournament:8000",
         POSTGRES_PASSWORD=secrets.token_hex(32),
         APP_DB_PASSWORD=secrets.token_hex(32),
         IDENTITY_DB_PASSWORD=secrets.token_hex(32),
