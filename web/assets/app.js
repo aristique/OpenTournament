@@ -12,6 +12,7 @@ let authMode = "login";
 let pendingGame = null;
 let afterLogin = false;
 let pendingDraft = null;
+let pendingCreation = null;
 let teamsVersion = 0;
 let sessionVersion = 0;
 let cardVersion = 0;
@@ -314,8 +315,8 @@ async function submitAuth(event) {
     await loadTeams();
     toast(registering ? "Аккаунт создан. Добро пожаловать!" : "Ты вошёл в аккаунт.");
     if (afterLogin && state.session) {
-      afterLogin = false;
-      openCreate(pendingGame);
+      if (state.teamsStatus === "ready") resumeCreationAfterLogin();
+      else notice("Перед продолжением нужно проверить твои команды.", retryTeamsAndCreation);
     }
   } catch (error) {
     if (accountCreated) {
@@ -366,28 +367,111 @@ function renderGameChoices(preferred, preserveSelection = false) {
 }
 
 function openCreate(game) {
+  if (pendingCreation && state.teamsStatus === "ready") {
+    const attempted = pendingCreation;
+    pendingCreation = null;
+    if (showExistingCreation(attempted)) return;
+    if (!pendingDraft) pendingDraft = attempted;
+  }
+  const draft = pendingDraft || pendingCreation;
   $("create-form").reset();
   fieldErrors($("create-form"));
   formMessage("create-message");
-  renderGameChoices(pendingDraft?.game_code || game, Boolean(pendingDraft));
-  if (pendingDraft) {
-    $("team-name").value = pendingDraft.name;
+  renderGameChoices(draft?.game_code || game, Boolean(draft));
+  if (draft) {
+    $("team-name").value = draft.name;
     pendingDraft = null;
   }
+  $("create-recheck").hidden = !pendingCreation;
+  if (pendingCreation) formMessage("create-message", "Сначала проверь результат предыдущей отправки.", true);
   if (!$("create-dialog").open) $("create-dialog").showModal();
   $("team-name").focus();
 }
 
 function updateCreateSubmit() {
   $("create-submit").disabled = $("create-form").dataset.pending === "true"
+    || Boolean(pendingCreation)
+    || !state.session || state.teamsStatus !== "ready"
     || !$("create-form").querySelector("input[name=game_code]:checked:not(:disabled)")
     || state.gamesStatus !== "ready";
+}
+
+function reauthenticateDraft(draft) {
+  pendingDraft = { ...draft };
+  pendingGame = draft.game_code;
+  afterLogin = true;
+  setSession(null);
+  $("create-dialog").close();
+  openAuth("login");
+  formMessage("auth-message", "Сессия завершилась. Войди снова — название команды и выбор игры сохранены.", true);
+}
+
+function showExistingCreation(draft) {
+  const existing = teamForGame(draft.game_code);
+  if (!existing || existing.name !== draft.name) return false;
+  pendingCreation = null;
+  pendingDraft = null;
+  afterLogin = false;
+  $("create-dialog").close();
+  go(`/teams/${existing.id}`);
+  toast("Команда найдена в твоём списке.");
+  return true;
+}
+
+function resumeCreationAfterLogin() {
+  if (!afterLogin || !state.session || state.teamsStatus !== "ready") return;
+  const draft = pendingDraft || pendingCreation;
+  pendingCreation = null;
+  afterLogin = false;
+  if (!draft || !showExistingCreation(draft)) openCreate(pendingGame);
+}
+
+async function retryTeamsAndCreation() {
+  if (await loadTeams()) {
+    notice();
+    resumeCreationAfterLogin();
+  }
+}
+
+async function reconcileCreation() {
+  const attempted = pendingCreation;
+  if (!attempted) return;
+  const restored = await loadTeams();
+  if (!restored) {
+    if (!state.session) reauthenticateDraft(attempted);
+    else {
+      $("create-recheck").hidden = false;
+      formMessage("create-message", "Не удалось проверить результат. Проверь его перед повторной отправкой.", true);
+    }
+    return;
+  }
+  pendingCreation = null;
+  $("create-recheck").hidden = true;
+  if (showExistingCreation(attempted)) return;
+  renderGameChoices(undefined, true);
+  formMessage("create-message", teamForGame(attempted.game_code)
+    ? "В этой игре уже есть команда. Открой её в списке или выбери другую игру."
+    : "Команда не найдена в твоём списке. Теперь можно повторить создание.", true);
+}
+
+async function recheckCreation() {
+  const form = $("create-form");
+  if (form.dataset.pending === "true" || !pendingCreation) return;
+  busy(form, true, "Проверяем результат…");
+  $("create-recheck").disabled = true;
+  try { await reconcileCreation(); }
+  finally {
+    busy(form, false, "Создать команду");
+    $("create-recheck").disabled = false;
+    updateCreateSubmit();
+  }
 }
 
 async function submitCreate(event) {
   event.preventDefault();
   const form = $("create-form");
   if (form.dataset.pending === "true") return;
+  if (pendingCreation) { await recheckCreation(); return; }
   const name = $("team-name").value.trim();
   const code = form.querySelector("input[name=game_code]:checked:not(:disabled)")?.value;
   const errors = {};
@@ -396,7 +480,7 @@ async function submitCreate(event) {
   fieldErrors(form, errors);
   formMessage("create-message");
   if (Object.keys(errors).length) return;
-  if (!state.session) { $("create-dialog").close(); startCreate(code); return; }
+  if (!state.session) { reauthenticateDraft({ name, game_code: code }); return; }
   busy(form, true, "Создаём команду…");
   try {
     const team = await request("/api/v1/teams", { method: "POST", csrf: state.session.csrf_token, body: { name, game_code: code } });
@@ -406,24 +490,13 @@ async function submitCreate(event) {
     toast("Команда создана. Ты — капитан.");
   } catch (error) {
     if (error.status === 401) {
-      pendingDraft = { name, game_code: code };
-      pendingGame = code;
-      afterLogin = true;
-      setSession(null);
-      $("create-dialog").close();
-      openAuth("login");
-      formMessage("auth-message", "Сессия завершилась. Войди снова — название команды и выбор игры сохранены.", true);
+      reauthenticateDraft({ name, game_code: code });
     } else {
       // A failed response can arrive after a commit. Check saved teams before retrying.
       if (error.status === 0 || error.status >= 500 || error.status === 409) {
-        const restored = await loadTeams();
-        const existing = restored && teamForGame(code);
-        if (existing && existing.name === name) {
-          $("create-dialog").close();
-          go(`/teams/${existing.id}`);
-          toast("Команда найдена в твоём списке.");
-          return;
-        }
+        pendingCreation = { name, game_code: code };
+        await reconcileCreation();
+        return;
       }
       if (error.status === 409) renderGameChoices(code, true);
       formMessage("create-message", error.status === 409 ? "В этой игре у тебя уже есть команда. Закрой окно и открой её в списке." : error.message);
@@ -536,9 +609,10 @@ document.querySelectorAll("dialog").forEach((dialog) => dialog.addEventListener(
 document.querySelectorAll("[data-reload-games]").forEach((button) => button.addEventListener("click", loadGames));
 $("auth-form").addEventListener("submit", submitAuth);
 $("create-form").addEventListener("submit", submitCreate);
+$("create-recheck").addEventListener("click", recheckCreation);
 $("create-game-options").addEventListener("change", updateCreateSubmit);
 $("logout-button").addEventListener("click", logout);
-$("teams-retry").addEventListener("click", () => state.session ? loadTeams() : restoreSession());
+$("teams-retry").addEventListener("click", () => state.session ? retryTeamsAndCreation() : restoreSession());
 $("notice-retry").addEventListener("click", () => noticeAction?.());
 $("card-retry").addEventListener("click", renderRoute);
 $("password-toggle").addEventListener("click", () => {

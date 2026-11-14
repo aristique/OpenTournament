@@ -54,7 +54,7 @@
   <div class="dialog-header"><span class="eyebrow">OPEN TOURNAMENT / АККАУНТ</span><button class="button button-icon" data-close="auth-dialog" aria-label="Закрыть окно входа"><svg class="icon"><use href="/assets/icons.svg#close"></use></svg></button></div>
   <div class="auth-switch" role="group" aria-label="Действие с аккаунтом"><button data-auth-mode="login" aria-pressed="true">Вход</button><button data-auth-mode="register" aria-pressed="false">Регистрация</button></div>
   <h2 id="auth-title">С возвращением.</h2><p id="auth-description" class="dialog-description">Твоя команда ждёт тебя.</p>
-  <form id="auth-form" novalidate>
+  <form id="auth-form" method="post" novalidate>
     <div class="field"><label for="auth-login">Логин</label><input id="auth-login" name="login" autocomplete="username" maxlength="32" autocapitalize="none" spellcheck="false" placeholder="Твой игровой логин" aria-describedby="auth-login-error"><span class="field-error" id="auth-login-error" data-field-error="login"></span></div>
     <div class="field" id="display-name-field" hidden><label for="auth-display-name">Как тебя называть</label><input id="auth-display-name" name="display_name" autocomplete="nickname" maxlength="100" placeholder="Имя или игровой ник" aria-describedby="auth-display-name-error"><span class="field-error" id="auth-display-name-error" data-field-error="display_name"></span></div>
     <div class="field"><label for="auth-password">Пароль</label><div class="password-field"><input id="auth-password" name="password" type="password" autocomplete="current-password" maxlength="256" aria-describedby="password-hint auth-password-error"><button id="password-toggle" type="button" class="button button-icon" aria-label="Показать пароль" aria-pressed="false"><svg class="icon"><use href="/assets/icons.svg#eye"></use></svg></button></div><span id="password-hint" class="field-hint" hidden>От 15 до 128 символов. Подойдёт длинная фраза.</span><span class="field-error" id="auth-password-error" data-field-error="password"></span></div>
@@ -64,11 +64,11 @@
 <dialog id="create-dialog" aria-labelledby="create-title">
   <div class="dialog-header"><span class="eyebrow">OPEN TOURNAMENT / НОВАЯ КОМАНДА</span><button class="button button-icon" data-close="create-dialog" aria-label="Закрыть создание команды"><svg class="icon"><use href="/assets/icons.svg#close"></use></svg></button></div>
   <h2 id="create-title">Начни свой состав.</h2><p class="dialog-description">Ты станешь капитаном и первым игроком команды.</p>
-  <form id="create-form" novalidate>
+  <form id="create-form" method="post" novalidate>
     <div class="field"><label for="team-name">Название команды</label><input id="team-name" name="name" maxlength="160" placeholder="Например, Late Round" aria-describedby="team-name-error"><span class="field-error" id="team-name-error" data-field-error="name"></span></div>
     <fieldset class="game-fieldset"><legend>Выбери игру</legend><div id="create-game-options" class="game-options"></div><span class="field-error" id="game-code-error" data-field-error="game_code"></span></fieldset>
     <div class="form-note"><svg class="icon"><use href="/assets/icons.svg#shield"></use></svg><p>Один игрок — одна команда на игру.<br>В другой дисциплине можно создать отдельный состав.</p></div>
-    <div id="create-message" class="form-message" role="alert" hidden></div><button id="create-submit" class="button button-primary button-full" type="submit">Создать команду<svg class="icon"><use href="/assets/icons.svg#arrow"></use></svg></button>
+    <div id="create-message" class="form-message" role="alert" hidden></div><button id="create-recheck" class="button button-outline button-full" type="button" hidden>Проверить результат</button><button id="create-submit" class="button button-primary button-full" type="submit">Создать команду<svg class="icon"><use href="/assets/icons.svg#arrow"></use></svg></button>
   </form>
 </dialog>
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
