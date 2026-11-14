@@ -20,6 +20,27 @@ def register_account(client: Client) -> dict[str, str]:
     return dict(response.json())
 
 
+def test_unreadable_json_keeps_safe_error_contract(identity_client: Client) -> None:
+    response = identity_client.post(
+        "/api/v1/auth/login", content=b"\xff", headers={"Content-Type": "application/json"}
+    )
+
+    assert response.status_code == 400
+    assert set(response.json()) == {"code", "message", "details", "request_id"}
+    assert response.json()["details"] == {}
+    assert response.headers["cache-control"] == "no-store"
+    assert "set-cookie" not in response.headers
+
+
+def test_unsupported_method_keeps_error_contract_and_allow_header(identity_client: Client) -> None:
+    response = identity_client.get("/api/v1/auth/login")
+
+    assert response.status_code == 405
+    assert set(response.json()) == {"code", "message", "details", "request_id"}
+    assert response.headers["allow"] == "POST"
+    assert response.headers["cache-control"] == "no-store"
+
+
 def test_login_creates_server_session_and_private_cookie(identity_client: Client) -> None:
     account = register_account(identity_client)
     response = identity_client.post(

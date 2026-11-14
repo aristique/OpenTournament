@@ -5,6 +5,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 from hashlib import sha256
+from typing import Annotated
 from uuid import UUID, uuid4
 
 from argon2 import PasswordHasher
@@ -14,10 +15,11 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.security import APIKeyCookie
 from psycopg.errors import UndefinedColumn, UndefinedTable
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, SecretStr, field_validator
 from sqlalchemy import create_engine, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import OperationalError, ProgrammingError, SQLAlchemyError
+from starlette.exceptions import HTTPException
 from starlette.middleware.base import RequestResponseEndpoint
 
 from services.identity_service.database import (
@@ -37,17 +39,23 @@ from services.identity_service.security import (
 )
 
 
+def normalize_login(value: object) -> object:
+    return value.strip().lower() if isinstance(value, str) else value
+
+
+LoginName = Annotated[
+    str,
+    BeforeValidator(normalize_login),
+    Field(min_length=3, max_length=32, pattern=r"^[a-z0-9_]+$"),
+]
+
+
 class Registration(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    login: str = Field(min_length=3, max_length=32, pattern=r"^[a-z0-9_]+$")
+    login: LoginName
     display_name: str = Field(min_length=2, max_length=50)
     password: SecretStr = Field(min_length=15, max_length=128)
-
-    @field_validator("login", mode="before")
-    @classmethod
-    def normalize_login(cls, value: object) -> object:
-        return value.strip().lower() if isinstance(value, str) else value
 
     @field_validator("display_name", mode="before")
     @classmethod
@@ -63,13 +71,8 @@ class Account(BaseModel):
 
 class Login(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    login: str = Field(min_length=3, max_length=32, pattern=r"^[a-z0-9_]+$")
+    login: LoginName
     password: SecretStr = Field(min_length=1, max_length=128)
-
-    @field_validator("login", mode="before")
-    @classmethod
-    def normalize_login(cls, value: object) -> object:
-        return value.strip().lower() if isinstance(value, str) else value
 
 
 class SessionInfo(BaseModel):
@@ -172,6 +175,18 @@ def create_app() -> FastAPI:
             request_id=str(uuid4()),
         )
         return JSONResponse(status_code=401, content=error.model_dump())
+
+    @app.exception_handler(HTTPException)
+    async def http_error(_: Request, exc: HTTPException) -> JSONResponse:
+        error = ErrorResponse(
+            code="http_error",
+            message="HTTP-запрос не может быть обработан.",
+            details={},
+            request_id=str(uuid4()),
+        )
+        return JSONResponse(
+            status_code=exc.status_code, content=error.model_dump(), headers=exc.headers
+        )
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(_: Request, exc: RequestValidationError) -> JSONResponse:
@@ -279,6 +294,7 @@ def create_app() -> FastAPI:
         response_model=Account,
         dependencies=[Depends(public_write)],
         responses={
+            400: {"model": ErrorResponse},
             403: {"model": ErrorResponse},
             409: {"model": ErrorResponse},
             422: {"model": ErrorResponse},
@@ -321,6 +337,7 @@ def create_app() -> FastAPI:
         response_model=SessionInfo,
         dependencies=[Depends(public_write)],
         responses={
+            400: {"model": ErrorResponse},
             401: {"model": ErrorResponse},
             403: {"model": ErrorResponse},
             422: {"model": ErrorResponse},
