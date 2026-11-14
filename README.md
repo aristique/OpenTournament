@@ -61,6 +61,7 @@ python -m venv .venv
 ## Документация
 
 - [Локальный список задач](docs/tasks/README.md)
+- [Актуальный вход по почте и изображения игр](docs/tasks/T006a-guide.md)
 - [Краткая финальная сверка объёма](docs/spec-review.md)
 - [Полное техническое задание — проект для согласования](docs/specification.md)
 - [Поэтапная разработка и обучение](docs/learning-plan.md)
