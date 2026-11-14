@@ -6,7 +6,6 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 from hashlib import sha256
-from typing import Annotated
 from uuid import UUID, uuid4
 
 from argon2 import PasswordHasher
@@ -18,9 +17,7 @@ from fastapi.security import APIKeyCookie
 from psycopg.errors import UndefinedColumn, UndefinedTable
 from pydantic import (
     BaseModel,
-    BeforeValidator,
     ConfigDict,
-    EmailStr,
     Field,
     SecretStr,
     field_validator,
@@ -31,6 +28,7 @@ from sqlalchemy.exc import OperationalError, ProgrammingError, SQLAlchemyError
 from starlette.exceptions import HTTPException
 from starlette.middleware.base import RequestResponseEndpoint
 
+from services.common.email_address import EmailAddress
 from services.identity_service.database import (
     SchemaNotReadyError,
     database_url,
@@ -46,17 +44,6 @@ from services.identity_service.security import (
     require_origin,
     require_public_write,
 )
-
-
-def normalize_email(value: object) -> object:
-    return value.strip().lower() if isinstance(value, str) else value
-
-
-EmailAddress = Annotated[
-    EmailStr,
-    BeforeValidator(normalize_email),
-    Field(max_length=254),
-]
 
 
 class Registration(BaseModel):
@@ -98,6 +85,16 @@ class SessionLookup(BaseModel):
 class IdentityContext(BaseModel):
     user_id: UUID
     csrf_token: str
+
+
+class AccountLookup(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    email: EmailAddress
+
+
+class AccountReference(BaseModel):
+    id: UUID
+    display_name: str
 
 
 class ErrorResponse(BaseModel):
@@ -534,5 +531,31 @@ def create_app() -> FastAPI:
         if session is None:
             return invalid_session()
         return IdentityContext(user_id=session.user.id, csrf_token=session.csrf_token)
+
+    @app.post(
+        "/internal/v1/accounts/lookup",
+        response_model=AccountReference,
+        dependencies=[Depends(require_service)],
+        include_in_schema=False,
+    )
+    def lookup_account(lookup: AccountLookup) -> AccountReference | JSONResponse:
+        with engine.connect() as connection:
+            require_current_schema(connection)
+            row = (
+                connection.execute(
+                    select(users.c.id, users.c.display_name).where(users.c.email == lookup.email)
+                )
+                .mappings()
+                .one_or_none()
+            )
+        if row is None:
+            error = ErrorResponse(
+                code="account_not_found",
+                message="Аккаунт с этой почтой не найден.",
+                details={},
+                request_id=str(uuid4()),
+            )
+            return JSONResponse(status_code=404, content=error.model_dump())
+        return AccountReference.model_validate(row)
 
     return app

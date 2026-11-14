@@ -20,6 +20,8 @@ let pendingCreation = null;
 let teamsVersion = 0;
 let sessionVersion = 0;
 let cardVersion = 0;
+let inboxVersion = 0;
+let sentVersion = 0;
 let noticeAction = null;
 let toastTimeout;
 
@@ -94,11 +96,15 @@ function setSession(session) {
     state.teams = [];
     state.teamsStatus = "idle";
     state.filter = "all";
+    $("inbox-list").replaceChildren();
+    resetSentInvitations();
   }
   renderAccount();
   renderTeams();
   renderFilters();
   renderGames();
+  $("inbox").hidden = !session;
+  if (session && location.pathname === "/") loadInbox();
   if (state.card) renderCard(state.card);
 }
 
@@ -535,6 +541,128 @@ async function logout() {
   }
 }
 
+function invitationRow(title, subtitle, actions) {
+  const text = node("div", "invitation-copy");
+  text.append(title, node("p", "muted small", subtitle));
+  const row = node("li", "invitation-row");
+  row.append(text);
+  if (actions) row.append(actions);
+  return row;
+}
+
+function onInvitationError(error, messageId) {
+  if (error.status === 401) {
+    setSession(null);
+    notice("Сессия завершилась. Войди снова, чтобы продолжить.", () => openAuth("login"));
+  } else {
+    $(messageId).textContent = error.message;
+  }
+}
+
+async function loadInbox(feedback = "") {
+  const session = state.session;
+  if (!session) return;
+  const version = ++inboxVersion;
+  $("inbox-message").textContent = "Загружаем приглашения…";
+  try {
+    const invitations = await request("/api/v1/me/invitations");
+    if (state.session !== session || version !== inboxVersion) return;
+    $("inbox-list").replaceChildren(...invitations.map((invitation) => {
+      const teamLink = node("a", "invitation-team-link", invitation.team_name);
+      teamLink.href = `/teams/${invitation.team_id}`;
+      teamLink.dataset.route = "";
+      const accept = node("button", "button button-primary button-small", "Принять");
+      const decline = node("button", "button button-outline button-small", "Отклонить");
+      const actions = node("div", "invitation-actions");
+      actions.append(accept, decline);
+      accept.addEventListener("click", () => answerInvitation(invitation, "accept", actions));
+      decline.addEventListener("click", () => answerInvitation(invitation, "decline", actions));
+      return invitationRow(teamLink, gameLabels[invitation.game_code] || invitation.game_code, actions);
+    }));
+    $("inbox-message").textContent = feedback || (invitations.length ? "" : "Нет новых приглашений.");
+  } catch (error) {
+    if (state.session !== session || version !== inboxVersion) return;
+    onInvitationError(error, "inbox-message");
+  }
+}
+
+async function answerInvitation(invitation, decision, actions) {
+  const session = state.session;
+  if (!session) return;
+  for (const button of actions.children) button.disabled = true;
+  $("inbox-message").textContent = "";
+  try {
+    await request(`/api/v1/invitations/${invitation.id}/decision`, {
+      method: "POST", csrf: session.csrf_token, body: { decision },
+    });
+    if (state.session !== session) return;
+    const message = decision === "accept" ? `Ты вступил в команду «${invitation.team_name}».` : "Приглашение отклонено.";
+    await Promise.all([loadInbox(message), decision === "accept" && loadTeams()]);
+  } catch (error) {
+    if (state.session !== session) return;
+    if (error.code === "invitation_resolved" || error.code === "invitation_not_found") {
+      await loadInbox("Приглашение уже обработано или недоступно.");
+    } else onInvitationError(error, "inbox-message");
+  } finally {
+    for (const button of actions.children) button.disabled = false;
+  }
+}
+
+function resetSentInvitations() {
+  sentVersion += 1;
+  $("sent-invitations").hidden = true;
+  $("sent-list").replaceChildren();
+  $("sent-message").textContent = "";
+  $("invite-message").textContent = "";
+  $("invite-form").reset();
+  $("invite-form").querySelector("button").disabled = false;
+}
+
+async function loadSentInvitations() {
+  const team = state.card;
+  const session = state.session;
+  if (!team || team.captain_id !== session?.user.id) return;
+  const version = ++sentVersion;
+  $("sent-message").textContent = "Загружаем приглашения…";
+  try {
+    const invitations = await request(`/api/v1/teams/${team.id}/invitations`);
+    if (state.card !== team || state.session !== session || version !== sentVersion) return;
+    const labels = { pending: "Ожидает ответа", accepted: "Принято", declined: "Отклонено" };
+    $("sent-list").replaceChildren(...invitations.map((invitation) =>
+      invitationRow(node("strong", "", invitation.recipient_name), labels[invitation.status])
+    ));
+    $("sent-message").textContent = invitations.length ? "" : "Приглашений пока нет.";
+  } catch (error) {
+    if (state.card !== team || state.session !== session || version !== sentVersion) return;
+    onInvitationError(error, "sent-message");
+  }
+}
+
+async function invitePlayer(event) {
+  event.preventDefault();
+  const team = state.card;
+  const session = state.session;
+  const button = event.currentTarget.querySelector("button");
+  if (!team || team.captain_id !== session?.user.id || button.disabled) return;
+  const input = $("invite-email");
+  const email = input.value.trim();
+  button.disabled = true;
+  $("invite-message").textContent = "";
+  try {
+    await request(`/api/v1/teams/${team.id}/invitations`, {
+      method: "POST", csrf: session.csrf_token, body: { email },
+    });
+    if (state.card !== team || state.session !== session) return;
+    if (input.value.trim() === email) input.value = "";
+    $("invite-message").textContent = "Приглашение отправлено.";
+    await loadSentInvitations();
+  } catch (error) {
+    if (state.card === team && state.session === session) onInvitationError(error, "invite-message");
+  } finally {
+    if (state.card === team && state.session === session) button.disabled = false;
+  }
+}
+
 function renderCard(team) {
   state.card = team;
   $("team-banner").dataset.game = team.game_code;
@@ -557,6 +685,9 @@ function renderCard(team) {
     slots.push(slot);
   }
   $("roster").replaceChildren(...slots);
+  const isCaptain = state.session?.user.id === team.captain_id;
+  $("sent-invitations").hidden = !isCaptain;
+  if (isCaptain) loadSentInvitations();
   document.title = `${team.name} — OpenTournament`;
 }
 
@@ -624,6 +755,7 @@ function setupScrollHeader() {
 function renderRoute() {
   revealHeader();
   cardVersion += 1;
+  resetSentInvitations();
   const path = location.pathname;
   const match = path.match(/^\/teams\/([0-9a-f-]{36})$/i);
   if (!match) state.card = null;
@@ -637,6 +769,7 @@ function renderRoute() {
   $("topbar-section").textContent = match ? "Команда / Состав" : (path === "/games" ? "Каталог дисциплин" : "Командная площадка");
   document.title = `${path === "/games" ? "Игры" : "Мои команды"} — OpenTournament`;
   if (match) loadCard(match[1]);
+  if (path === "/") loadInbox();
 }
 
 function go(path) {
@@ -667,6 +800,9 @@ $("logout-button").addEventListener("click", logout);
 $("teams-retry").addEventListener("click", () => state.session ? retryTeamsAndCreation() : restoreSession());
 $("notice-retry").addEventListener("click", () => noticeAction?.());
 $("card-retry").addEventListener("click", renderRoute);
+$("inbox-refresh").addEventListener("click", () => loadInbox());
+$("sent-refresh").addEventListener("click", () => loadSentInvitations());
+$("invite-form").addEventListener("submit", invitePlayer);
 $("password-toggle").addEventListener("click", () => {
   const showing = $("auth-password").type === "password";
   $("auth-password").type = showing ? "text" : "password";

@@ -1775,3 +1775,52 @@ input[aria-invalid=true] {
 .game-card-art[data-game=cs2] .game-cover {
   object-position:82% center
 }
+.invitation-panel {
+  margin-top:24px;
+  padding:18px;
+  border:1px solid #2b3548;
+  border-radius:10px;
+  background:#141b28
+}
+.invitation-panel h2 {
+  font-size:16px
+}
+.invitation-heading,.invitation-row,#invite-form,.invitation-actions {
+  display:flex;
+  align-items:center;
+  gap:12px;
+  flex-wrap:wrap
+}
+.invitation-heading,.invitation-row {
+  justify-content:space-between
+}
+.invitation-panel > p {
+  margin-top:8px
+}
+#invite-form {
+  align-items:flex-end;
+  margin:12px 0
+}
+#invite-form .field {
+  flex:1 1 210px;
+  margin:0
+}
+.invitation-list {
+  margin:0;
+  padding:0;
+  list-style:none
+}
+.invitation-row {
+  margin-top:10px;
+  padding-top:10px;
+  border-top:1px solid #2b3548
+}
+.invitation-copy {
+  min-width:0;
+  overflow-wrap:anywhere
+}
+.invitation-team-link {
+  font-weight:700;
+  text-decoration:underline;
+  text-underline-offset:3px
+}

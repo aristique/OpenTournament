@@ -1,8 +1,11 @@
 import os
 
 from sqlalchemy import (
+    CheckConstraint,
     Column,
+    ForeignKey,
     ForeignKeyConstraint,
+    Index,
     MetaData,
     String,
     Table,
@@ -12,7 +15,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.engine import URL, Connection
 
-CURRENT_SCHEMA_REVISION = "0001_teams"
+CURRENT_SCHEMA_REVISION = "0002_invitations"
 
 
 class SchemaNotReadyError(RuntimeError):
@@ -39,6 +42,25 @@ memberships = Table(
     ForeignKeyConstraint(
         ["team_id", "game_code"], ["teams.id", "teams.game_code"], ondelete="CASCADE"
     ),
+)
+
+
+invitations = Table(
+    "invitations",
+    metadata,
+    Column("id", Uuid, primary_key=True),
+    Column("team_id", Uuid, ForeignKey("teams.id", ondelete="CASCADE"), nullable=False, index=True),
+    Column("recipient_id", Uuid, nullable=False, index=True),
+    Column("recipient_name", String(50), nullable=False),
+    Column("status", String(8), nullable=False),
+    CheckConstraint("status IN ('pending', 'accepted', 'declined')", name="ck_invitations_status"),
+)
+Index(
+    "uq_invitations_pending",
+    invitations.c.team_id,
+    invitations.c.recipient_id,
+    unique=True,
+    postgresql_where=invitations.c.status == "pending",
 )
 
 

@@ -4,6 +4,7 @@ import re
 import secrets
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from typing import Annotated, Any, Literal
 from uuid import UUID, uuid4
 
 from fastapi import Depends, FastAPI, Header, Request, Response, Security
@@ -19,12 +20,22 @@ from starlette.exceptions import HTTPException
 from starlette.middleware.base import RequestResponseEndpoint
 
 from services.common.browser_security import configured_origins, source_is_allowed
+from services.common.email_address import EmailAddress
 from services.team_service.database import (
     SchemaNotReadyError,
     database_url,
+    invitations,
     memberships,
     require_current_schema,
     teams,
+)
+from services.team_service.invitations import (
+    Invitation,
+    decide_invitation,
+    incoming_invitations,
+    require_captain,
+    send_invitation,
+    team_invitations,
 )
 from services.team_service.upstream import IdentityContext, ServiceClient, TeamError
 
@@ -46,6 +57,16 @@ class Team(BaseModel):
     game_code: str
     captain_id: UUID
     member_ids: list[UUID]
+
+
+class InvitePlayer(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    email: EmailAddress
+
+
+class InvitationDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    decision: Literal["accept", "decline"]
 
 
 class ErrorResponse(BaseModel):
@@ -87,8 +108,11 @@ def create_app() -> FastAPI:
     @app.middleware("http")
     async def private_responses(request: Request, call_next: RequestResponseEndpoint) -> Response:
         response = await call_next(request)
-        if request.url.path == "/api/v1/me/teams" or (
-            request.url.path == "/api/v1/teams" and request.method == "POST"
+        path = request.url.path
+        if (
+            path.startswith(("/api/v1/me/", "/api/v1/invitations/"))
+            or path.endswith("/invitations")
+            or (path == "/api/v1/teams" and request.method == "POST")
         ):
             response.headers["Cache-Control"] = "no-store"
             response.headers["Vary"] = "Cookie"
@@ -126,7 +150,7 @@ def create_app() -> FastAPI:
             location = error["loc"]
             field = (
                 str(location[1])
-                if len(location) > 1 and location[1] in CreateTeam.model_fields
+                if len(location) > 1 and location[1] in {"name", "game_code", "email", "decision"}
                 else "body"
             )
             details[field] = "Неверное значение."
@@ -134,7 +158,7 @@ def create_app() -> FastAPI:
             status_code=422,
             content={
                 "code": "validation_error",
-                "message": "Проверьте данные команды.",
+                "message": "Проверьте данные запроса.",
                 "details": details,
                 "request_id": str(uuid4()),
             },
@@ -189,6 +213,7 @@ def create_app() -> FastAPI:
             require_current_schema(connection)
             connection.execute(select(teams).limit(0))
             connection.execute(select(memberships).limit(0))
+            connection.execute(select(invitations).limit(0))
         return {"status": "ready", "service": "team-service"}
 
     def browser_write(request: Request) -> None:
@@ -198,7 +223,20 @@ def create_app() -> FastAPI:
             request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
             != "application/json"
         ):
-            raise TeamError(403, "csrf_failed", "Для создания команды требуется JSON.")
+            raise TeamError(403, "csrf_failed", "Для этого запроса требуется JSON.")
+
+    def authenticated_write(
+        request: Request,
+        csrf_token: str | None = Header(default=None, alias="X-CSRF-Token"),
+    ) -> IdentityContext:
+        person = authenticated_person(request)
+        if (
+            csrf_token is None
+            or re.fullmatch(r"[A-Za-z0-9_-]{43}", csrf_token) is None
+            or not secrets.compare_digest(csrf_token, person.csrf_token)
+        ):
+            raise TeamError(403, "csrf_failed", "Запрос не прошёл проверку CSRF.")
+        return person
 
     @app.post(
         "/api/v1/teams",
@@ -211,16 +249,8 @@ def create_app() -> FastAPI:
     )
     def create_team(
         command: CreateTeam,
-        request: Request,
-        csrf_token: str | None = Header(default=None, alias="X-CSRF-Token"),
+        person: Annotated[IdentityContext, Depends(authenticated_write)],
     ) -> Team:
-        person = authenticated_person(request)
-        if (
-            csrf_token is None
-            or re.fullmatch(r"[A-Za-z0-9_-]{43}", csrf_token) is None
-            or not secrets.compare_digest(csrf_token, person.csrf_token)
-        ):
-            raise TeamError(403, "csrf_failed", "Запрос не прошёл проверку CSRF.")
         catalog.game(command.game_code)
         team_id = uuid4()
         with engine.begin() as connection:
@@ -301,5 +331,69 @@ def create_app() -> FastAPI:
                 )
             )
         return Team(**row, member_ids=member_ids)
+
+    invitation_errors: dict[int | str, dict[str, Any]] = {
+        code: {"model": ErrorResponse} for code in (401, 403, 404, 409, 422, 500, 503)
+    }
+
+    @app.post(
+        "/api/v1/teams/{team_id}/invitations",
+        status_code=201,
+        dependencies=[Depends(browser_write), Security(cookie_auth)],
+        responses=invitation_errors,
+    )
+    def invite_player(
+        team_id: UUID,
+        command: InvitePlayer,
+        person: Annotated[IdentityContext, Depends(authenticated_write)],
+    ) -> Invitation:
+        with engine.connect() as connection:
+            require_current_schema(connection)
+            require_captain(connection, team_id, person.user_id)
+        recipient = identity.account(command.email, service_token)
+        with engine.begin() as connection:
+            require_current_schema(connection)
+            team = require_captain(connection, team_id, person.user_id, lock=True)
+            return send_invitation(connection, team, recipient)
+
+    @app.get(
+        "/api/v1/teams/{team_id}/invitations",
+        dependencies=[Security(cookie_auth)],
+        responses=invitation_errors,
+    )
+    def sent_invitations(team_id: UUID, request: Request) -> list[Invitation]:
+        person = authenticated_person(request)
+        with engine.connect() as connection:
+            require_current_schema(connection)
+            require_captain(connection, team_id, person.user_id)
+            return team_invitations(connection, team_id)
+
+    @app.get(
+        "/api/v1/me/invitations",
+        dependencies=[Security(cookie_auth)],
+        responses=invitation_errors,
+    )
+    def my_invitations(request: Request) -> list[Invitation]:
+        person = authenticated_person(request)
+        with engine.connect() as connection:
+            require_current_schema(connection)
+            return incoming_invitations(connection, person.user_id)
+
+    @app.post(
+        "/api/v1/invitations/{invitation_id}/decision",
+        dependencies=[Depends(browser_write), Security(cookie_auth)],
+        responses=invitation_errors,
+    )
+    def resolve_invitation(
+        invitation_id: UUID,
+        command: InvitationDecision,
+        person: Annotated[IdentityContext, Depends(authenticated_write)],
+    ) -> Invitation:
+        status: Literal["accepted", "declined"] = (
+            "accepted" if command.decision == "accept" else "declined"
+        )
+        with engine.begin() as connection:
+            require_current_schema(connection)
+            return decide_invitation(connection, invitation_id, person.user_id, status)
 
     return app
