@@ -354,6 +354,7 @@ function renderGameChoices(preferred, preserveSelection = false) {
   const selected = preserveSelection ? desired : available.find((game) => game.code === desired)?.code || available[0]?.code;
   $("create-game-options").replaceChildren(...state.games.map((game) => {
     const label = node("label", "game-choice");
+    label.dataset.game = game.code;
     const radio = node("input");
     radio.type = "radio";
     radio.name = "game_code";
@@ -361,16 +362,14 @@ function renderGameChoices(preferred, preserveSelection = false) {
     radio.disabled = Boolean(teamForGame(game.code));
     radio.checked = game.code === selected;
     radio.setAttribute("aria-describedby", "game-code-error");
-    const mark = node("span", "game-mini");
-    mark.dataset.game = game.code;
+    const artwork = node("span", "game-choice-art");
     if (gameMedia[game.code]) {
       const image = node("img");
-      image.src = gameMedia[game.code].logo;
+      image.src = gameMedia[game.code].cover;
       image.alt = "";
-      image.width = image.height = 18;
-      mark.append(image);
-    } else mark.textContent = initials(game.name);
-    label.append(radio, mark, node("span", "game-choice-name", game.name));
+      artwork.append(image);
+    } else artwork.textContent = initials(game.name);
+    label.append(radio, artwork, node("span", "game-choice-name", game.name));
     if (radio.disabled) label.append(node("span", "game-choice-note", "Команда уже есть"));
     return label;
   }));

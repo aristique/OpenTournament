@@ -1162,15 +1162,15 @@ input[aria-invalid=true] {
   display:flex;
   align-items:center;
   flex-direction:column;
-  justify-content:center;
-  gap:9px;
+  justify-content:flex-start;
+  gap:0;
   position:relative;
-  min-height:98px;
-  padding:13px 5px;
+  padding:0;
   background:#101724;
   border:1px solid #38465e;
   border-radius:6px;
-  text-align:center
+  text-align:center;
+  overflow:hidden
 }
 .game-choice input {
   position:absolute;
@@ -1183,6 +1183,22 @@ input[aria-invalid=true] {
   border-color:#9ca9f8;
   box-shadow:inset 0 0 0 1px #9ca9f8
 }
+.game-choice:has(input:checked)::after {
+  content:"✓" / "";
+  position:absolute;
+  top:6px;
+  right:6px;
+  display:grid;
+  place-items:center;
+  width:21px;
+  height:21px;
+  border-radius:50%;
+  background:#b9c0ff;
+  color:#151a2d;
+  font-size:13px;
+  font-weight:800;
+  box-shadow:0 1px 6px #0008
+}
 .game-choice:has(input:focus-visible) {
   outline:2px solid #b9c0ff;
   outline-offset:3px
@@ -1191,17 +1207,29 @@ input[aria-invalid=true] {
   opacity:.5;
   cursor:not-allowed
 }
-.game-choice .game-mini {
-  width:29px;
-  height:29px;
-  font-size:11px
+.game-choice-art {
+  display:block;
+  width:100%;
+  height:82px;
+  background:#202738
+}
+.game-choice-art img {
+  display:block;
+  width:100%;
+  height:100%;
+  object-fit:cover
+}
+.game-choice[data-game=cs2] .game-choice-art img {
+  object-position:82% center
 }
 .game-choice-name {
+  padding:10px 4px;
   font-size:9px;
   font-weight:700;
   color:#b9c7e2
 }
 .game-choice-note {
+  padding:0 4px 8px;
   font-size:8px;
   color:#b1bcdb
 }
@@ -1693,9 +1721,8 @@ input[aria-invalid=true] {
   .game-options {
     gap:7px
   }
-  .game-choice {
-    min-height:100px;
-    padding:11px 4px
+  .game-choice-art {
+    height:72px
   }
   .game-choice-name {
     font-size:8px
