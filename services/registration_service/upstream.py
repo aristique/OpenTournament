@@ -14,10 +14,10 @@ class TournamentPolicy(BaseModel):
     game_code: str
     team_capacity: Literal[4, 8, 16, 32]
     registration_deadline: AwareDatetime
-    status: Literal["registration_open", "registration_closed"]
+    status: Literal["registration_open", "registration_closed", "starting", "in_progress"]
 
     def require_accepting_entries(self) -> None:
-        if self.status == "registration_closed":
+        if self.status != "registration_open":
             raise ServiceError(409, "registration_closed", "Приём заявок закрыт.")
 
     def require_open(self) -> None:

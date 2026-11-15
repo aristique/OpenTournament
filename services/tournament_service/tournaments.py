@@ -49,8 +49,9 @@ class TournamentSettings(BaseModel):
 class Tournament(TournamentSettings):
     id: UUID
     owner_id: UUID
-    status: Literal["draft", "registration_open", "registration_closed"]
+    status: Literal["draft", "registration_open", "registration_closed", "starting", "in_progress"]
     registration_snapshot_id: UUID | None = Field(default=None, exclude=True)
+    launch_id: UUID | None = Field(default=None, exclude=True)
 
 
 def require_game(connection: Connection, code: str) -> None:
@@ -155,4 +156,39 @@ def confirm_registration_closed(
         .mappings()
         .one()
     )
+    return Tournament.model_validate(row)
+
+
+def begin_launch(connection: Connection, tournament_id: UUID, owner_id: UUID) -> Tournament:
+    current = get_tournament(connection, tournament_id, owner_id, lock=True)
+    if current.status in ("starting", "in_progress"):
+        return current
+    if current.status != "registration_closed":
+        raise ServiceError(409, "registration_not_closed", "Сначала закрой приём заявок.")
+    row = (
+        connection.execute(
+            update(tournaments)
+            .where(tournaments.c.id == current.id)
+            .values(status="starting", launch_id=uuid4())
+            .returning(tournaments)
+        )
+        .mappings()
+        .one()
+    )
+    return Tournament.model_validate(row)
+
+
+def confirm_launch(connection: Connection, tournament_id: UUID, launch_id: UUID) -> Tournament:
+    row = (
+        connection.execute(
+            update(tournaments)
+            .where(tournaments.c.id == tournament_id, tournaments.c.launch_id == launch_id)
+            .values(status="in_progress")
+            .returning(tournaments)
+        )
+        .mappings()
+        .one_or_none()
+    )
+    if row is None:
+        raise ServiceError(409, "launch_changed", "Состояние запуска изменилось.")
     return Tournament.model_validate(row)

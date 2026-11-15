@@ -323,7 +323,7 @@ Backend-стек принят пользователем. Совместимые
 | Сервис | Основные внешние операции |
 | --- | --- |
 | Identity | POST /auth/register; POST /auth/login; POST /auth/logout; GET /auth/session; GET /auth/me; PATCH /auth/me |
-| Tournament | GET /games; GET/POST /tournaments; GET /tournaments/{id}; PUT /me/tournaments/{id}; POST /me/tournaments/{id}/publish и /close-registration. Запуск и отмена запланированы |
+| Tournament | GET /games; GET/POST /tournaments; GET /tournaments/{id}; PUT /me/tournaments/{id}; POST /me/tournaments/{id}/publish, /close-registration и /start. Отмена запланирована |
 | Team | GET/POST /teams; GET /teams/{id}; POST /teams/{id}/invitations; POST /invitations/{id}/accept или /reject; DELETE /teams/{id}/members/{user_id} |
 | Registration | POST /tournaments/{id}/registrations; GET /tournaments/{id}/registrations; POST /registrations/{id}/accept, /reject, /withdraw, /revoke |
 | Match | GET /tournaments/{id}/bracket; GET /matches/{id}; PUT /matches/{id}/result; POST /matches/{id}/corrections |

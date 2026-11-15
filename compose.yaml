@@ -35,6 +35,13 @@ x-chat-database-environment: &chat-database-environment
   DB_USER: chat
   DB_PASSWORD: ${CHAT_DB_PASSWORD:?Run python scripts/setup_local_env.py first}
 
+x-match-database-environment: &match-database-environment
+  DB_HOST: postgres
+  DB_PORT: "5432"
+  DB_NAME: match_db
+  DB_USER: match
+  DB_PASSWORD: ${MATCH_DB_PASSWORD:?Run python scripts/setup_local_env.py first}
+
 services:
   postgres:
     image: postgres:17.12-bookworm
@@ -70,6 +77,8 @@ services:
       TOURNAMENT_IDENTITY_TOKEN: ${TOURNAMENT_IDENTITY_TOKEN:?Run python scripts/setup_local_env.py first}
       TOURNAMENT_REGISTRATION_TOKEN: ${TOURNAMENT_REGISTRATION_TOKEN:?Run python scripts/setup_local_env.py first}
       REGISTRATION_URL: ${REGISTRATION_URL:-http://registration:8000}
+      MATCH_URL: ${MATCH_URL:-http://match:8000}
+      TOURNAMENT_MATCH_TOKEN: ${TOURNAMENT_MATCH_TOKEN:?Run python scripts/setup_local_env.py first}
       IDENTITY_URL: ${IDENTITY_URL:-http://identity:8000}
     ports:
       - "127.0.0.1:${TOURNAMENT_PORT:-8001}:8000"
@@ -264,6 +273,47 @@ services:
       - "127.0.0.1:${CHAT_PORT:-8005}:8000"
     depends_on:
       chat-migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=3).close()"]
+      interval: 2s
+      timeout: 4s
+      retries: 30
+      start_period: 5s
+
+  match-db-init:
+    image: postgres:17.12-bookworm
+    entrypoint: ["/bin/sh", "/provision-match.sh"]
+    environment:
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGUSER: postgres
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Run python scripts/setup_local_env.py first}
+      MATCH_DB_PASSWORD: ${MATCH_DB_PASSWORD:?Run python scripts/setup_local_env.py first}
+    volumes:
+      - ./infrastructure/postgres/provision-match.sh:/provision-match.sh:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  match-migrate:
+    build: .
+    environment: *match-database-environment
+    command: ["python", "-m", "alembic", "-c", "match-alembic.ini", "upgrade", "head"]
+    depends_on:
+      match-db-init:
+        condition: service_completed_successfully
+
+  match:
+    build: .
+    environment:
+      <<: *match-database-environment
+      TOURNAMENT_MATCH_TOKEN: ${TOURNAMENT_MATCH_TOKEN:?Run python scripts/setup_local_env.py first}
+    command: ["python", "-m", "uvicorn", "services.match_service.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--no-proxy-headers"]
+    ports:
+      - "127.0.0.1:${MATCH_PORT:-8006}:8000"
+    depends_on:
+      match-migrate:
         condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=3).close()"]

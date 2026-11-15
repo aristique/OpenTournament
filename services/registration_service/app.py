@@ -29,6 +29,7 @@ from services.registration_service.database import (
 from services.registration_service.entries import (
     Entry,
     EntryDecision,
+    FrozenTeam,
     PublicEntries,
     SubmitEntry,
     WithdrawEntry,
@@ -37,6 +38,7 @@ from services.registration_service.entries import (
     get_entry,
     list_entries,
     public_entries,
+    read_snapshot,
     submit,
     withdraw,
 )
@@ -189,18 +191,29 @@ def create_app() -> FastAPI:
         with engine.connect() as connection:
             return public_entries(connection, policy)
 
-    @app.post(
-        "/internal/v1/tournaments/{tournament_id}/close-registration", include_in_schema=False
-    )
-    def close_registration(
-        tournament_id: UUID,
-        command: CloseRegistration,
+    def require_tournament(
         token: Annotated[str | None, Header(alias="X-Service-Token")] = None,
-    ) -> UUID:
+    ) -> None:
         if token is None or not secrets.compare_digest(token.encode(), tournament_token.encode()):
             raise ServiceError(403, "internal_forbidden", "Доступ запрещён.")
+
+    @app.post(
+        "/internal/v1/tournaments/{tournament_id}/close-registration",
+        include_in_schema=False,
+        dependencies=[Depends(require_tournament)],
+    )
+    def close_registration(tournament_id: UUID, command: CloseRegistration) -> UUID:
         with engine.begin() as connection:
             return freeze_registration(connection, tournament_id, command.capacity)
+
+    @app.get(
+        "/internal/v1/tournaments/{tournament_id}/snapshots/{snapshot_id}",
+        include_in_schema=False,
+        dependencies=[Depends(require_tournament)],
+    )
+    def snapshot(tournament_id: UUID, snapshot_id: UUID) -> list[FrozenTeam]:
+        with engine.connect() as connection:
+            return read_snapshot(connection, tournament_id, snapshot_id)
 
     @app.get("/api/v1/tournaments/{tournament_id}/entries/mine")
     def mine(

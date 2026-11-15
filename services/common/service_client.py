@@ -59,15 +59,20 @@ class ServiceClient:
         self.opener = build_opener(ProxyHandler({}), ReturnStatus())
 
     def request(
-        self, path: str, *, data: bytes | None = None, headers: dict[str, str] | None = None
+        self,
+        path: str,
+        *,
+        data: bytes | None = None,
+        headers: dict[str, str] | None = None,
+        max_body_bytes: int = 16384,
     ) -> tuple[int, bytes]:
         try:
             with self.opener.open(
                 Request(self.base_url + path, data=data, headers=headers or {}), timeout=2
             ) as response:
                 status: int = response.status
-                body: bytes = response.read(16385)
-                if len(body) > 16384:
+                body: bytes = response.read(max_body_bytes + 1)
+                if len(body) > max_body_bytes:
                     raise ValueError("Response limit exceeded")
                 return status, body
         except (OSError, HTTPException, ValueError):

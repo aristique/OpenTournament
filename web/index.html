@@ -123,6 +123,11 @@
           <button type="button" id="edit-tournament" class="button button-outline">Редактировать</button>
           <button type="button" id="publish-tournament" class="button button-primary">Опубликовать</button>
         </div>
+        <section id="tournament-bracket-view" class="tournament-bracket" aria-labelledby="bracket-title" hidden>
+          <div class="invitation-heading"><h2 id="bracket-title">Сетка турнира</h2><button id="bracket-refresh" type="button" class="button button-outline button-small" hidden>Обновить</button></div>
+          <p id="bracket-message" class="muted small" role="status"></p>
+          <div id="bracket-content"></div>
+        </section>
         <div id="tournament-entries" hidden>
           <section class="invitation-panel" aria-labelledby="accepted-teams-title">
             <div class="invitation-heading">
@@ -147,8 +152,10 @@
             <div class="invitation-heading">
               <h2 id="manage-entries-title">Заявки турнира</h2>
               <button type="button" id="close-registration" class="button button-outline button-small" hidden>Закрыть приём</button>
+              <button type="button" id="start-tournament" class="button button-primary button-small" hidden>Запустить турнир</button>
             </div>
             <p id="close-registration-message" class="small" role="status"></p>
+            <p id="start-tournament-message" class="small" role="status"></p>
             <p id="entries-review-message" class="small" role="status"></p>
             <p id="manage-entries-message" class="muted small" role="status"></p>
             <ul id="manage-entries-list" class="invitation-list"></ul>

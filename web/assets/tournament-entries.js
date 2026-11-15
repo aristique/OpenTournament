@@ -124,7 +124,7 @@ export function setupTournamentEntries(getSession) {
   function entryRow(entry, organiser) {
     const row = element("li", "entry-row");
     const label = element("div", "invitation-heading");
-    const status = tournament.status === "registration_closed" && entry.status === "pending"
+    const status = tournament.status !== "registration_open" && entry.status === "pending"
       ? "Не допущена" : statuses[entry.status];
     label.append(element("strong", "", entry.team_name), element("span", "entry-status", status));
     row.append(label);

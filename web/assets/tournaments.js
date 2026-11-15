@@ -1,4 +1,5 @@
 import { request } from "./api.js";
+import { renderBracket } from "./bracket.js";
 import { setupTournamentEntries } from "./tournament-entries.js";
 
 const bracketLabels = {
@@ -15,6 +16,8 @@ function localDateInput(instant) {
 
 function tournamentStatus(tournament) {
   if (tournament.status === "draft") return "Черновик";
+  if (tournament.status === "starting") return "Запуск турнира";
+  if (tournament.status === "in_progress") return "Турнир идёт";
   if (tournament.status === "registration_closed") return "Приём заявок закрыт";
   return Date.parse(tournament.registration_deadline) <= Date.now() ? "Срок регистрации истёк" : "Опубликован";
 }
@@ -103,7 +106,31 @@ export function setupTournaments({ getSession, getGames, go, signIn, gameLabels 
     $("close-registration").hidden = tournament.status !== "registration_open" || !isOwner;
     $("close-registration").disabled = false;
     $("close-registration-message").textContent = "";
+    const start = $("start-tournament");
+    start.hidden = !isOwner || !["registration_closed", "starting"].includes(tournament.status);
+    start.disabled = false;
+    start.textContent = tournament.status === "starting" ? "Повторить запуск" : "Запустить турнир";
+    $("start-tournament-message").textContent = "";
+    $("tournament-bracket-view").hidden = tournament.status !== "in_progress";
+    $("bracket-content").replaceChildren();
+    if (tournament.status === "in_progress") loadBracket(tournament);
     entries.show(tournament);
+  }
+
+  async function loadBracket(tournament) {
+    const message = $("bracket-message");
+    $("bracket-refresh").hidden = true;
+    message.textContent = "Загружаем сетку…";
+    try {
+      const bracket = await request(`/api/v1/tournaments/${tournament.id}/bracket`);
+      if (current !== tournament) return;
+      renderBracket($("bracket-content"), bracket);
+      message.textContent = "";
+    } catch (error) {
+      if (current !== tournament) return;
+      message.textContent = error.message;
+      $("bracket-refresh").hidden = false;
+    }
   }
 
   async function loadTournament(id, activeVersion) {
@@ -272,10 +299,44 @@ export function setupTournaments({ getSession, getGames, go, signIn, gameLabels 
     }
   }
 
+  async function startTournament() {
+    const session = getSession();
+    const tournament = current;
+    if (!tournament || !session) return;
+    const activeVersion = version;
+    const button = $("start-tournament");
+    const message = $("start-tournament-message");
+    button.disabled = true;
+    message.textContent = "Запускаем турнир…";
+    try {
+      const started = await request(`/api/v1/me/tournaments/${tournament.id}/start`, {
+        method: "POST", body: {}, csrf: session.csrf_token,
+      });
+      if (activeVersion === version) showTournament(started);
+    } catch (error) {
+      if (activeVersion !== version) return;
+      try {
+        const latest = await request(`/api/v1/tournaments/${tournament.id}`);
+        if (activeVersion !== version) return;
+        showTournament(latest);
+      } catch {
+        if (activeVersion !== version) return;
+      }
+      if (current?.status !== "in_progress") {
+        message.textContent = error.status === 503
+          ? "Запуск пока не подтверждён. Попробуй ещё раз." : error.message;
+      }
+    } finally {
+      if (activeVersion === version) button.disabled = false;
+    }
+  }
+
   $("new-tournament").addEventListener("click", () => openEditor());
   $("edit-tournament").addEventListener("click", () => { if (current) openEditor(current); });
   $("publish-tournament").addEventListener("click", publish);
   $("close-registration").addEventListener("click", closeRegistration);
+  $("start-tournament").addEventListener("click", startTournament);
+  $("bracket-refresh").addEventListener("click", () => { if (current) loadBracket(current); });
   $("cancel-tournament-edit").addEventListener("click", () => {
     $("tournament-editor").hidden = true;
     $("tournaments-page").hidden = Boolean(editId);

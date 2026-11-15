@@ -15,6 +15,8 @@ from services.common.service_client import IdentityContext, ServiceClient, Servi
 from services.tournament_service.tournaments import (
     Tournament,
     TournamentSettings,
+    begin_launch,
+    confirm_launch,
     confirm_registration_closed,
     create_draft,
     get_tournament,
@@ -35,11 +37,18 @@ def create_router(engine: Engine) -> APIRouter:
     token = os.environ["TOURNAMENT_IDENTITY_TOKEN"]
     registration = ServiceClient("REGISTRATION_URL")
     registration_token = os.environ["TOURNAMENT_REGISTRATION_TOKEN"]
+    match_service = ServiceClient("MATCH_URL")
+    match_token = os.environ["TOURNAMENT_MATCH_TOKEN"]
     snapshot_schema = TypeAdapter(UUID)
     if re.fullmatch(r"[a-f0-9]{64}", registration_token) is None or registration_token == token:
         raise RuntimeError(
             "TOURNAMENT_REGISTRATION_TOKEN must be a distinct 64-character hex secret"
         )
+    if re.fullmatch(r"[a-f0-9]{64}", match_token) is None or match_token in {
+        token,
+        registration_token,
+    }:
+        raise RuntimeError("TOURNAMENT_MATCH_TOKEN must be a distinct 64-character hex secret")
     allowed_origins = configured_origins(
         os.environ["TOURNAMENT_ALLOWED_ORIGIN"], os.environ.get("WEB_ALLOWED_ORIGIN", "")
     )
@@ -130,7 +139,7 @@ def create_router(engine: Engine) -> APIRouter:
     ) -> Tournament:
         with engine.connect() as connection:
             current = get_tournament(connection, tournament_id, player.user_id)
-        if current.status == "registration_closed":
+        if current.status in ("registration_closed", "starting", "in_progress"):
             return current
         if current.status != "registration_open":
             raise ServiceError(409, "registration_not_open", "Сначала опубликуй турнир.")
@@ -156,8 +165,59 @@ def create_router(engine: Engine) -> APIRouter:
         # Retrying after an uncertain response gets the same snapshot from registration.
         with engine.begin() as connection:
             current = get_tournament(connection, tournament_id, player.user_id, lock=True)
-            if current.status == "registration_closed":
+            if current.status != "registration_open":
                 return current
             return confirm_registration_closed(connection, current, snapshot_id)
+
+    @router.post("/me/tournaments/{tournament_id}/start", dependencies=[Depends(browser_write)])
+    def start(
+        tournament_id: UUID,
+        _: EmptyCommand,
+        player: Annotated[IdentityContext, Depends(authorised_write)],
+    ) -> Tournament:
+        with engine.begin() as connection:
+            current = begin_launch(connection, tournament_id, player.user_id)
+        if current.status == "in_progress":
+            return current
+        launch_id, snapshot_id = current.launch_id, current.registration_snapshot_id
+        if launch_id is None or snapshot_id is None:
+            raise ServiceError(503, "launch_unavailable", "Не удалось восстановить запуск.")
+        status, body = registration.request(
+            f"/internal/v1/tournaments/{tournament_id}/snapshots/{snapshot_id}",
+            headers={"X-Service-Token": registration_token},
+            max_body_bytes=32768,
+        )
+        try:
+            teams = json.loads(body) if status == 200 else None
+        except ValueError:
+            teams = None
+        if not isinstance(teams, list):
+            raise ServiceError(503, "dependency_unavailable", "Не удалось получить составы.")
+        launch = {
+            "launch_id": str(launch_id),
+            "snapshot_id": str(snapshot_id),
+            "team_capacity": current.team_capacity,
+            "bracket_format": current.bracket_format,
+            "match_best_of": current.match_best_of,
+            "final_best_of": current.final_best_of,
+            "teams": teams,
+        }
+        status, body = match_service.request(
+            f"/internal/v1/tournaments/{tournament_id}/bracket",
+            data=json.dumps(launch, ensure_ascii=False).encode(),
+            headers={"X-Service-Token": match_token, "Content-Type": "application/json"},
+        )
+        confirmed_id = None
+        if status == 200:
+            try:
+                confirmed_id = snapshot_schema.validate_json(body)
+            except ValidationError:
+                pass
+        if confirmed_id != launch_id:
+            raise ServiceError(
+                503, "dependency_unavailable", "Не удалось подтвердить создание сетки."
+            )
+        with engine.begin() as connection:
+            return confirm_launch(connection, tournament_id, launch_id)
 
     return router

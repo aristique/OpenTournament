@@ -2283,3 +2283,66 @@ input[aria-invalid=true] {
   text-decoration:underline;
   text-underline-offset:3px
 }
+.tournament-bracket {
+  margin:26px 0
+}
+.tournament-bracket h2 {
+  font-size:18px
+}
+.bracket-band {
+  margin-top:14px
+}
+.bracket-band h3 {
+  margin-bottom:8px;
+  font-size:15px
+}
+.bracket-rounds {
+  display:grid;
+  grid-auto-flow:column;
+  grid-auto-columns:minmax(180px,1fr);
+  gap:12px;
+  padding:3px 3px 10px;
+  overflow-x:auto
+}
+.bracket-rounds:focus-visible {
+  outline:2px solid var(--accent);
+  outline-offset:2px
+}
+.bracket-round h4 {
+  margin:0 0 8px;
+  color:var(--muted);
+  font-size:12px
+}
+.bracket-fixtures,.bracket-slots {
+  margin:0;
+  padding:0;
+  list-style:none
+}
+.bracket-fixtures {
+  display:grid;
+  gap:8px
+}
+.bracket-fixture {
+  padding:9px 11px;
+  border:1px solid var(--border);
+  border-radius:8px;
+  background:var(--panel)
+}
+.bracket-fixture-heading {
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  gap:8px;
+  font-size:12px
+}
+.bracket-slots {
+  margin-top:6px;
+  overflow-wrap:anywhere
+}
+.bracket-slots li {
+  border-top:1px solid var(--border);
+  padding:5px 0
+}
+.bracket-slots a:hover {
+  text-decoration:underline
+}

@@ -59,6 +59,39 @@ class PublicEntries(BaseModel):
     accepted_teams: list[AcceptedTeam]
 
 
+class FrozenTeam(AcceptedTeam):
+    player_ids: list[UUID]
+
+
+def read_snapshot(
+    connection: Connection, tournament_id: UUID, snapshot_id: UUID
+) -> list[FrozenTeam]:
+    frozen = connection.scalar(
+        select(registration_locks.c.snapshot_id).where(
+            registration_locks.c.tournament_id == tournament_id,
+            registration_locks.c.snapshot_id == snapshot_id,
+        )
+    )
+    if frozen is None:
+        raise ServiceError(404, "snapshot_not_found", "Снимок участников не найден.")
+    rows = connection.execute(
+        select(entries.c.team_id, entries.c.team_name, entries.c.roster_snapshot)
+        .where(entries.c.tournament_id == tournament_id, entries.c.status == "accepted")
+        .order_by(entries.c.team_id)
+    ).mappings()
+    return [
+        FrozenTeam(
+            team_id=row["team_id"],
+            team_name=row["team_name"],
+            player_ids=[
+                player.id
+                for player in RosterSnapshot.model_validate(row["roster_snapshot"]).players
+            ],
+        )
+        for row in rows
+    ]
+
+
 def lock_registration(connection: Connection, tournament_id: UUID) -> UUID | None:
     connection.execute(
         insert_unique(registration_locks)
