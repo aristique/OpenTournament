@@ -327,7 +327,7 @@ Backend-стек принят пользователем. Совместимые
 | Team | GET/POST /teams; GET /teams/{id}; POST /teams/{id}/invitations; POST /invitations/{id}/accept или /reject; DELETE /teams/{id}/members/{user_id} |
 | Registration | POST /tournaments/{id}/registrations; GET /tournaments/{id}/registrations; POST /registrations/{id}/accept, /reject, /withdraw, /revoke |
 | Match | GET /tournaments/{id}/bracket; PUT /me/tournaments/{id}/matches/{match_id}/result и POST /me/tournaments/{id}/matches/{match_id}/corrections через tournament. Отдельный просмотр встречи запланирован |
-| Notification | GET /notifications; GET /notifications/unread-count; PUT /notifications/{id}/read |
+| Notification | GET /notifications возвращает страницу списка и число непрочитанных; PUT /notifications/{id}/read отмечает прочтение |
 | Chat | POST /chats/direct; GET/POST /chats/direct/{chat_id}/messages; GET/POST /chats/teams/{team_id}/messages |
 
 Внутренние контракты нужны как минимум для: проверки серверной сессии; версии состава команды; настройки и закрытия приёма; неизменяемого снимка регистрации; идемпотентного создания сетки; восстановления операции запуска; проверенного контекста владельца турнира и участников. Они документируются в своём OpenAPI и защищены отдельно. Cookie-сессия и CSRF-заголовки описываются в OpenAPI и примерах запросов; прежняя схема Bearer JWT не выдаётся за действующий контракт.

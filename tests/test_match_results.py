@@ -35,6 +35,8 @@ with connect() as broker:
 def test_organiser_scores_series_and_lower_winner_triggers_reset(stack: ComposeStack) -> None:
     with ExitStack() as users:
         owner, _, _ = users.enter_context(player(stack, "Organiser"))
+        outsider, _, _ = users.enter_context(player(stack, "Spectator"))
+        assert owner.get("/api/v1/notifications").json()["items"] == []
         tournament = published_tournament(
             owner,
             team_capacity=4,
@@ -168,3 +170,24 @@ def test_organiser_scores_series_and_lower_winner_triggers_reset(stack: ComposeS
             raise AssertionError(
                 "Expected duplicate acknowledged and invalid message dead-lettered"
             )
+        deadline = monotonic() + 25
+        while monotonic() < deadline:
+            inbox = owner.get("/api/v1/notifications").json()
+            if inbox["unread_count"] == 1:
+                break
+            sleep(0.25)
+        else:
+            raise AssertionError("Organiser did not receive the result notification")
+        assert len(inbox["items"]) == 1
+        notification = inbox["items"][0]
+        assert notification["tournament_id"] == tournament
+        assert notification["champion_name"] == "Night Shift"
+        assert captain.get("/api/v1/notifications").json()["items"] == [notification]
+        assert outsider.get("/api/v1/notifications").json()["items"] == []
+        mark_read = f"/api/v1/notifications/{notification['id']}/read"
+        assert outsider.put(mark_read, json={}).status_code == 404
+        assert owner.put(mark_read, json={}, headers={"X-CSRF-Token": ""}).status_code == 403
+        assert owner.put(mark_read, json={}).status_code == 204
+        assert owner.put(mark_read, json={}).status_code == 204
+        assert owner.get("/api/v1/notifications").json()["unread_count"] == 0
+        assert captain.get("/api/v1/notifications").json()["unread_count"] == 1

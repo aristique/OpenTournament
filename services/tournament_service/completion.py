@@ -1,18 +1,21 @@
-import logging
-from threading import Event
+import os
+import secrets
+from typing import Annotated
+from uuid import UUID
 
-from pika.exceptions import AMQPError
+from fastapi import APIRouter, Header
+from pydantic import BaseModel, TypeAdapter, ValidationError
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.engine import Engine
-from sqlalchemy.exc import SQLAlchemyError
 
-from services.common.completion_event import TournamentCompleted
-from services.common.completion_queue import QUEUE, connect, declare_completion_queue
-from services.common.service_client import ServiceError
+from services.common.completion_event import CompletionAudience, TournamentCompleted
+from services.common.service_client import ServiceClient, ServiceError
 from services.tournament_service.database import completion_inbox
-from services.tournament_service.tournaments import complete_tournament
+from services.tournament_service.tournaments import complete_tournament, get_tournament
 
-logger = logging.getLogger(__name__)
+
+class FrozenPlayers(BaseModel):
+    player_ids: list[UUID]
 
 
 def apply_completion(engine: Engine, event: TournamentCompleted) -> None:
@@ -29,31 +32,49 @@ def apply_completion(engine: Engine, event: TournamentCompleted) -> None:
             )
 
 
-def consume_completions(engine: Engine, stop: Event) -> None:
-    while not stop.is_set():
-        try:
-            with connect() as broker:
-                channel = broker.channel()
-                declare_completion_queue(channel)
-                while not stop.is_set():
-                    delivery, _, body = channel.basic_get(queue=QUEUE)
-                    if delivery is None or body is None:
-                        broker.sleep(1)
-                        continue
-                    try:
-                        if len(body) > 16_384:
-                            raise ValueError("Completion event exceeds the size limit")
-                        apply_completion(engine, TournamentCompleted.model_validate_json(body))
-                    except (ValueError, ServiceError) as error:
-                        logger.warning(
-                            "Completion moved to dead-letter queue: %s", type(error).__name__
-                        )
-                        channel.basic_reject(delivery.delivery_tag, requeue=False)
-                    except SQLAlchemyError:
-                        channel.basic_nack(delivery.delivery_tag, requeue=True)
-                        broker.sleep(1)
-                    else:
-                        channel.basic_ack(delivery.delivery_tag)
-        except (AMQPError, OSError) as error:
-            logger.warning("RabbitMQ completion consumer will reconnect: %s", type(error).__name__)
-            stop.wait(2)
+def create_audience_router(engine: Engine) -> APIRouter:
+    router = APIRouter()
+    token = os.environ["NOTIFICATION_TOURNAMENT_TOKEN"]
+    registration = ServiceClient("REGISTRATION_URL")
+    registration_token = os.environ["TOURNAMENT_REGISTRATION_TOKEN"]
+    teams_schema = TypeAdapter(list[FrozenPlayers])
+
+    @router.get(
+        "/internal/v1/tournaments/{tournament_id}/launches/{launch_id}/audience",
+        include_in_schema=False,
+    )
+    def audience(
+        tournament_id: UUID,
+        launch_id: UUID,
+        supplied: Annotated[str | None, Header(alias="X-Service-Token")] = None,
+    ) -> CompletionAudience:
+        if supplied is None or not secrets.compare_digest(supplied.encode(), token.encode()):
+            raise ServiceError(403, "internal_forbidden", "Доступ запрещён.")
+        with engine.connect() as connection:
+            tournament = get_tournament(connection, tournament_id)
+        if tournament.launch_id != launch_id or tournament.registration_snapshot_id is None:
+            raise ServiceError(404, "launch_not_found", "Запуск турнира не найден.")
+        snapshot_id = tournament.registration_snapshot_id
+        status, body = registration.request(
+            f"/internal/v1/tournaments/{tournament_id}/snapshots/{snapshot_id}",
+            headers={"X-Service-Token": registration_token},
+            max_body_bytes=32768,
+        )
+        if status == 200:
+            try:
+                teams = teams_schema.validate_json(body)
+                recipients = {player for team in teams for player in team.player_ids}
+                if (
+                    len(teams) != tournament.team_capacity
+                    or len(recipients) != 5 * tournament.team_capacity
+                ):
+                    raise ServiceError(503, "snapshot_unavailable", "Снимок участников неполный.")
+                recipients.add(tournament.owner_id)
+                return CompletionAudience(
+                    tournament_name=tournament.name, recipients=sorted(recipients)
+                )
+            except ValidationError:
+                pass
+        raise ServiceError(503, "snapshot_unavailable", "Снимок участников временно недоступен.")
+
+    return router

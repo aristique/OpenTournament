@@ -158,6 +158,14 @@ def create_app() -> FastAPI:
         registration_token,
     }:
         raise RuntimeError("CHAT_IDENTITY_TOKEN must be a distinct 64-character hex secret")
+    notification_token = os.environ["NOTIFICATION_IDENTITY_TOKEN"]
+    if re.fullmatch(r"[a-f0-9]{64}", notification_token) is None or notification_token in {
+        service_token,
+        tournament_token,
+        registration_token,
+        chat_token,
+    }:
+        raise RuntimeError("NOTIFICATION_IDENTITY_TOKEN must be a distinct 64-character hex secret")
     rate_limiter = RateLimiter(settings.rate_limit, settings.rate_window_seconds)
 
     def public_write(
@@ -566,7 +574,10 @@ def create_app() -> FastAPI:
         known_tournament = secrets.compare_digest(token, tournament_token)
         known_registration = secrets.compare_digest(token, registration_token)
         known_chat = secrets.compare_digest(token, chat_token)
-        if not (known_team or known_tournament or known_registration or known_chat):
+        known_notification = secrets.compare_digest(token, notification_token)
+        if not (
+            known_team or known_tournament or known_registration or known_chat or known_notification
+        ):
             raise RequestRejected()
 
     @app.get("/internal/v1/friendships/{user_id}/{friend_id}", include_in_schema=False)

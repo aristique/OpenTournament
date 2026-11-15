@@ -2,6 +2,7 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from functools import partial
 from threading import Event
 from uuid import uuid4
 
@@ -14,8 +15,9 @@ from sqlalchemy.exc import SQLAlchemyError
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.base import RequestResponseEndpoint
 
+from services.common.completion_queue import QUEUE, consume_completions
 from services.common.service_client import ServiceError
-from services.tournament_service.completion import consume_completions
+from services.tournament_service.completion import apply_completion, create_audience_router
 from services.tournament_service.database import completion_inbox, database_url, games, tournaments
 from services.tournament_service.routes import create_router
 from services.tournament_service.tournaments import TournamentSettings
@@ -44,7 +46,9 @@ def create_app() -> FastAPI:
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         stop = Event()
-        worker = asyncio.create_task(run_in_threadpool(consume_completions, engine, stop))
+        worker = asyncio.create_task(
+            run_in_threadpool(consume_completions, QUEUE, stop, partial(apply_completion, engine))
+        )
         try:
             yield
         finally:
@@ -54,6 +58,7 @@ def create_app() -> FastAPI:
 
     app = FastAPI(title="OpenTournament: tournament service", version="0.8.0", lifespan=lifespan)
     app.include_router(create_router(engine))
+    app.include_router(create_audience_router(engine))
 
     @app.middleware("http")
     async def private_responses(request: Request, call_next: RequestResponseEndpoint) -> Response:

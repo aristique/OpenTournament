@@ -1,12 +1,21 @@
+import logging
 import os
+from collections.abc import Callable
+from threading import Event
 
 import pika
 from pika.adapters.blocking_connection import BlockingChannel, BlockingConnection
+from pika.exceptions import AMQPError
+from sqlalchemy.exc import SQLAlchemyError
+
+from services.common.completion_event import TournamentCompleted
+from services.common.service_client import ServiceError
 
 EXCHANGE = "opentournament.events"
 ROUTING_KEY = "tournament.completed"
 QUEUE = "tournament.completions"
-DEAD_LETTER_QUEUE = "tournament.completions.dead-letter"
+NOTIFICATION_QUEUE = "notification.completions"
+logger = logging.getLogger(__name__)
 
 
 def connect() -> BlockingConnection:
@@ -26,10 +35,51 @@ def connect() -> BlockingConnection:
 
 def declare_completion_queue(channel: BlockingChannel) -> None:
     channel.exchange_declare(exchange=EXCHANGE, exchange_type="topic", durable=True)
-    channel.queue_declare(queue=DEAD_LETTER_QUEUE, durable=True)
-    channel.queue_declare(
-        queue=QUEUE,
-        durable=True,
-        arguments={"x-dead-letter-exchange": "", "x-dead-letter-routing-key": DEAD_LETTER_QUEUE},
-    )
-    channel.queue_bind(queue=QUEUE, exchange=EXCHANGE, routing_key=ROUTING_KEY)
+    for queue in (QUEUE, NOTIFICATION_QUEUE):
+        dead_letter = f"{queue}.dead-letter"
+        channel.queue_declare(queue=dead_letter, durable=True)
+        channel.queue_declare(
+            queue=queue,
+            durable=True,
+            arguments={"x-dead-letter-exchange": "", "x-dead-letter-routing-key": dead_letter},
+        )
+        channel.queue_bind(queue=queue, exchange=EXCHANGE, routing_key=ROUTING_KEY)
+
+
+def consume_completions(
+    queue: str, stop: Event, process: Callable[[TournamentCompleted], None]
+) -> None:
+    while not stop.is_set():
+        try:
+            with connect() as broker:
+                channel = broker.channel()
+                declare_completion_queue(channel)
+                while not stop.is_set():
+                    delivery, _, body = channel.basic_get(queue=queue)
+                    if delivery is None or body is None:
+                        broker.sleep(1)
+                        continue
+                    try:
+                        if len(body) > 16_384:
+                            raise ValueError("Completion event exceeds the size limit")
+                        process(TournamentCompleted.model_validate_json(body))
+                    except ValueError:
+                        logger.warning("Invalid completion event in %s", queue)
+                        channel.basic_reject(delivery.delivery_tag, requeue=False)
+                    except ServiceError as error:
+                        if error.status < 500:
+                            logger.warning("Event rejected by %s: %s", queue, error.code)
+                            channel.basic_reject(delivery.delivery_tag, requeue=False)
+                        else:
+                            channel.basic_nack(delivery.delivery_tag, requeue=True)
+                            broker.sleep(1)
+                    except SQLAlchemyError:
+                        channel.basic_nack(delivery.delivery_tag, requeue=True)
+                        broker.sleep(1)
+                    else:
+                        channel.basic_ack(delivery.delivery_tag)
+        except (AMQPError, OSError) as error:
+            logger.warning(
+                "RabbitMQ consumer for %s will reconnect: %s", queue, type(error).__name__
+            )
+            stop.wait(2)

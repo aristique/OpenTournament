@@ -9,13 +9,14 @@ from services.common.completion_queue import (
     connect,
     declare_completion_queue,
 )
-from services.match_service.database import completion_outbox
+from services.match_service.database import brackets, completion_outbox
 
 
 def publish_completions(engine: Engine) -> None:
     with engine.connect() as connection:
         pending = connection.execute(
-            select(completion_outbox)
+            select(completion_outbox, brackets.c.document)
+            .join(brackets, brackets.c.tournament_id == completion_outbox.c.tournament_id)
             .where(completion_outbox.c.published_at.is_(None))
             .order_by(completion_outbox.c.created_at)
             .limit(8)
@@ -27,6 +28,11 @@ def publish_completions(engine: Engine) -> None:
         declare_completion_queue(channel)
         channel.confirm_delivery()
         for row in pending:
+            champion_name = next(
+                team["team_name"]
+                for team in row.document["teams"]
+                if team["team_id"] == str(row.champion_id)
+            )
             event = TournamentCompleted(
                 event_id=row.event_id,
                 event_type="TournamentCompleted",
@@ -36,7 +42,11 @@ def publish_completions(engine: Engine) -> None:
                 aggregate_id=row.tournament_id,
                 aggregate_version=1,
                 request_id=row.request_id,
-                payload=CompletionPayload(launch_id=row.launch_id, champion_id=row.champion_id),
+                payload=CompletionPayload(
+                    launch_id=row.launch_id,
+                    champion_id=row.champion_id,
+                    champion_name=champion_name,
+                ),
             )
             channel.basic_publish(
                 exchange=EXCHANGE,

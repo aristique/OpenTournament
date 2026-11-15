@@ -30,13 +30,19 @@
     <span id="session-loading" class="muted small">Проверяем вход…</span>
     <div id="guest-actions" class="actions" hidden><button class="button button-quiet" data-auth="login">Войти</button><button class="button button-primary button-small" data-auth="register">Регистрация<svg class="icon"><use href="/assets/icons.svg#arrow"></use></svg></button></div>
     <div id="user-actions" class="actions" hidden>
-      <button id="inbox-toggle" type="button" class="button button-icon inbox-toggle" aria-label="Входящие приглашения" aria-expanded="false" aria-controls="inbox" title="Входящие приглашения">
+      <button id="inbox-toggle" type="button" class="button button-icon inbox-toggle" aria-label="Уведомления" aria-expanded="false" aria-controls="inbox" title="Уведомления">
         <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#bell"></use></svg><span id="inbox-count" class="inbox-count" aria-hidden="true" hidden></span>
       </button>
       <section id="inbox" class="invitation-panel inbox-popover" aria-labelledby="inbox-title" hidden>
-        <div class="invitation-heading"><h2 id="inbox-title">Приглашения в команды</h2><button id="inbox-refresh" type="button" class="button button-outline button-small">Обновить</button></div>
-        <p id="inbox-message" class="muted small" role="status"></p>
-        <ul id="inbox-list" class="invitation-list"></ul>
+        <div class="invitation-heading"><h2 id="inbox-title">Уведомления</h2><button id="inbox-refresh" type="button" class="button button-outline button-small">Обновить</button></div>
+        <p id="notification-message" class="muted small" role="status"></p>
+        <ul id="notification-list" class="invitation-list"></ul>
+        <button id="notification-older" type="button" class="button button-outline button-small" hidden>Ещё уведомления</button>
+        <section class="inbox-invitations" aria-labelledby="inbox-invitations-title">
+          <h3 id="inbox-invitations-title">Приглашения в команды</h3>
+          <p id="inbox-message" class="muted small" role="status"></p>
+          <ul id="inbox-list" class="invitation-list"></ul>
+        </section>
       </section>
       <span class="account-avatar" id="account-avatar" aria-hidden="true"></span><span id="account-name" class="account-name"></span><button id="logout-button" class="button button-icon" aria-label="Выйти" title="Выйти"><svg class="icon"><use href="/assets/icons.svg#logout"></use></svg></button>
     </div>

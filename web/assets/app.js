@@ -1,5 +1,6 @@
 import { ApiError, request } from "./api.js";
 import { setupChat } from "./chat.js";
+import { setupNotifications } from "./notifications.js";
 import { setupTournaments } from "./tournaments.js";
 
 const $ = (id) => document.getElementById(id);
@@ -23,6 +24,8 @@ let teamsVersion = 0;
 let sessionVersion = 0;
 let cardVersion = 0;
 let inboxVersion = 0;
+let pendingInvitations = 0;
+let unreadNotifications = 0;
 let sentVersion = 0;
 let inviteFriendsVersion = 0;
 const friendInviteButtons = new Map();
@@ -105,7 +108,8 @@ function setSession(session) {
     state.teamsStatus = "idle";
     state.filter = "all";
     setInboxOpen(false);
-    renderInboxCount(0);
+    pendingInvitations = 0;
+    notifications.reset();
     $("inbox-list").replaceChildren();
     $("friend-list").replaceChildren();
     $("friend-request-list").replaceChildren();
@@ -121,7 +125,7 @@ function setSession(session) {
   renderFilters();
   renderGames();
   $("own-nickname").textContent = session?.user.nickname || "";
-  if (session) loadInbox();
+  if (session) refreshInbox();
   if (session && location.pathname === "/friends") loadFriends();
   if (state.card) renderCard(state.card);
   if (isTournamentPath(location.pathname)) tournamentPages.render(location.pathname);
@@ -690,10 +694,15 @@ function setInboxOpen(open) {
   $("inbox-toggle").setAttribute("aria-expanded", String(open));
 }
 
-function renderInboxCount(count) {
+function renderInboxCount() {
+  const count = pendingInvitations + unreadNotifications;
   $("inbox-count").hidden = count === 0;
   $("inbox-count").textContent = count > 9 ? "9+" : String(count);
-  $("inbox-toggle").setAttribute("aria-label", count ? `Входящие приглашения (${count})` : "Входящие приглашения");
+  $("inbox-toggle").setAttribute("aria-label", count ? `Уведомления (${count})` : "Уведомления");
+}
+
+function refreshInbox() {
+  return Promise.all([loadInbox(), notifications.load()]);
 }
 
 async function loadInbox(feedback = "") {
@@ -704,7 +713,8 @@ async function loadInbox(feedback = "") {
   try {
     const invitations = await request("/api/v1/me/invitations");
     if (state.session !== session || version !== inboxVersion) return;
-    renderInboxCount(invitations.length);
+    pendingInvitations = invitations.length;
+    renderInboxCount();
     const restoreFocus = $("inbox-list").contains(document.activeElement);
     $("inbox-list").replaceChildren(...invitations.map((invitation) => {
       const teamLink = node("a", "invitation-team-link", invitation.team_name);
@@ -1073,9 +1083,9 @@ $("card-retry").addEventListener("click", renderRoute);
 $("inbox-toggle").addEventListener("click", () => {
   const open = $("inbox").hidden;
   setInboxOpen(open);
-  if (open) loadInbox();
+  if (open) refreshInbox();
 });
-$("inbox-refresh").addEventListener("click", () => loadInbox());
+$("inbox-refresh").addEventListener("click", refreshInbox);
 $("sent-refresh").addEventListener("click", refreshTeamInvitations);
 $("invite-form").addEventListener("submit", invitePlayer);
 $("friends-refresh").addEventListener("click", () => loadFriends());
@@ -1088,6 +1098,11 @@ $("password-toggle").addEventListener("click", () => {
 });
 window.addEventListener("popstate", renderRoute);
 const chat = setupChat({ getSession: () => state.session, expireSession: () => setSession(null) });
+const notifications = setupNotifications({
+  getSession: () => state.session,
+  onCount: (count) => { unreadNotifications = count; renderInboxCount(); },
+  onError: onPrivateActionError,
+});
 const tournamentPages = setupTournaments({
   getSession: () => state.session,
   getGames: () => state.games,

@@ -2181,6 +2181,31 @@ input[aria-invalid=true] {
   background:#171e2c;
   box-shadow:0 12px 32px #0008
 }
+.inbox-invitations {
+  margin-top:14px;
+  padding-top:10px;
+  border-top:1px solid var(--border)
+}
+.inbox-invitations h3 {
+  margin-bottom:4px;
+  font-size:13px
+}
+.notification-row {
+  margin-top:8px;
+  padding:7px 9px;
+  border-left:2px solid var(--border);
+  overflow-wrap:anywhere
+}
+.notification-unread {
+  border-left-color:var(--accent);
+  background:#202a3c
+}
+.notification-row button {
+  margin-top:5px
+}
+#notification-older {
+  margin-top:6px
+}
 #chat-dialog {
   width:min(620px, calc(100vw - 28px))
 }

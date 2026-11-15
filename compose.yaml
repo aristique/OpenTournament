@@ -42,6 +42,13 @@ x-match-database-environment: &match-database-environment
   DB_USER: match
   DB_PASSWORD: ${MATCH_DB_PASSWORD:?Run python scripts/setup_local_env.py first}
 
+x-notification-database-environment: &notification-database-environment
+  DB_HOST: postgres
+  DB_PORT: "5432"
+  DB_NAME: notification_db
+  DB_USER: notification
+  DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:?Run python scripts/setup_local_env.py first}
+
 services:
   rabbitmq:
     image: rabbitmq:4.4.0@sha256:1166559c9e77b0208b9d96bfaf265ddbdd491ce3cebb8cf990aabe9274f16d2c
@@ -94,6 +101,7 @@ services:
       TOURNAMENT_REGISTRATION_TOKEN: ${TOURNAMENT_REGISTRATION_TOKEN:?Run python scripts/setup_local_env.py first}
       REGISTRATION_URL: ${REGISTRATION_URL:-http://registration:8000}
       MATCH_URL: ${MATCH_URL:-http://match:8000}
+      NOTIFICATION_TOURNAMENT_TOKEN: ${NOTIFICATION_TOURNAMENT_TOKEN:?Run python scripts/setup_local_env.py first}
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Run python scripts/setup_local_env.py first}
       TOURNAMENT_MATCH_TOKEN: ${TOURNAMENT_MATCH_TOKEN:?Run python scripts/setup_local_env.py first}
       IDENTITY_URL: ${IDENTITY_URL:-http://identity:8000}
@@ -146,6 +154,7 @@ services:
       TOURNAMENT_IDENTITY_TOKEN: ${TOURNAMENT_IDENTITY_TOKEN:?Run python scripts/setup_local_env.py first}
       REGISTRATION_IDENTITY_TOKEN: ${REGISTRATION_IDENTITY_TOKEN:?Run python scripts/setup_local_env.py first}
       CHAT_IDENTITY_TOKEN: ${CHAT_IDENTITY_TOKEN:?Run python scripts/setup_local_env.py first}
+      NOTIFICATION_IDENTITY_TOKEN: ${NOTIFICATION_IDENTITY_TOKEN:?Run python scripts/setup_local_env.py first}
     command: ["python", "-m", "uvicorn", "services.identity_service.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--no-proxy-headers"]
     ports:
       - "127.0.0.1:${IDENTITY_PORT:-8002}:8000"
@@ -332,6 +341,53 @@ services:
       - "127.0.0.1:${MATCH_PORT:-8006}:8000"
     depends_on:
       match-migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=3).close()"]
+      interval: 2s
+      timeout: 4s
+      retries: 30
+      start_period: 5s
+
+  notification-db-init:
+    image: postgres:17.12-bookworm
+    entrypoint: ["/bin/sh", "/provision-notification.sh"]
+    environment:
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGUSER: postgres
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Run python scripts/setup_local_env.py first}
+      NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:?Run python scripts/setup_local_env.py first}
+    volumes:
+      - ./infrastructure/postgres/provision-notification.sh:/provision-notification.sh:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  notification-migrate:
+    build: .
+    environment: *notification-database-environment
+    command: ["python", "-m", "alembic", "-c", "notification-alembic.ini", "upgrade", "head"]
+    depends_on:
+      notification-db-init:
+        condition: service_completed_successfully
+
+  notification:
+    build: .
+    environment:
+      <<: *notification-database-environment
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Run python scripts/setup_local_env.py first}
+      NOTIFICATION_IDENTITY_TOKEN: ${NOTIFICATION_IDENTITY_TOKEN:?Run python scripts/setup_local_env.py first}
+      NOTIFICATION_TOURNAMENT_TOKEN: ${NOTIFICATION_TOURNAMENT_TOKEN:?Run python scripts/setup_local_env.py first}
+      NOTIFICATION_ALLOWED_ORIGIN: ${NOTIFICATION_ALLOWED_ORIGIN:-http://127.0.0.1:8007}
+      WEB_ALLOWED_ORIGIN: ${WEB_ALLOWED_ORIGIN:-http://127.0.0.1:8080}
+      TOURNAMENT_URL: ${TOURNAMENT_URL:-http://tournament:8000}
+      IDENTITY_URL: ${IDENTITY_URL:-http://identity:8000}
+    command: ["python", "-m", "uvicorn", "services.notification_service.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--no-proxy-headers"]
+    ports:
+      - "127.0.0.1:${NOTIFICATION_PORT:-8007}:8000"
+    depends_on:
+      notification-migrate:
         condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=3).close()"]
