@@ -68,6 +68,8 @@ services:
       TOURNAMENT_ALLOWED_ORIGIN: ${TOURNAMENT_ALLOWED_ORIGIN:-http://127.0.0.1:8001}
       WEB_ALLOWED_ORIGIN: ${WEB_ALLOWED_ORIGIN:-http://127.0.0.1:8080}
       TOURNAMENT_IDENTITY_TOKEN: ${TOURNAMENT_IDENTITY_TOKEN:?Run python scripts/setup_local_env.py first}
+      TOURNAMENT_REGISTRATION_TOKEN: ${TOURNAMENT_REGISTRATION_TOKEN:?Run python scripts/setup_local_env.py first}
+      REGISTRATION_URL: ${REGISTRATION_URL:-http://registration:8000}
       IDENTITY_URL: ${IDENTITY_URL:-http://identity:8000}
     ports:
       - "127.0.0.1:${TOURNAMENT_PORT:-8001}:8000"
@@ -210,6 +212,7 @@ services:
       REGISTRATION_TEAM_TOKEN: ${REGISTRATION_TEAM_TOKEN:?Run python scripts/setup_local_env.py first}
       IDENTITY_URL: ${IDENTITY_URL:-http://identity:8000}
       TOURNAMENT_URL: ${TOURNAMENT_URL:-http://tournament:8000}
+      TOURNAMENT_REGISTRATION_TOKEN: ${TOURNAMENT_REGISTRATION_TOKEN:?Run python scripts/setup_local_env.py first}
       TEAM_URL: ${TEAM_URL:-http://team:8000}
     command: ["python", "-m", "uvicorn", "services.registration_service.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--no-proxy-headers"]
     ports:

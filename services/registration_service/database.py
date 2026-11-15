@@ -22,6 +22,7 @@ registration_locks = Table(
     "registration_locks",
     metadata,
     Column("tournament_id", Uuid, primary_key=True),
+    Column("snapshot_id", Uuid),
 )
 
 entries = Table(

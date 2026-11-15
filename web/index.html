@@ -144,7 +144,11 @@
             <ul id="my-entries-list" class="invitation-list"></ul>
           </section>
           <section id="tournament-manage-entries" class="invitation-panel" aria-labelledby="manage-entries-title" hidden>
-            <h2 id="manage-entries-title">Заявки турнира</h2>
+            <div class="invitation-heading">
+              <h2 id="manage-entries-title">Заявки турнира</h2>
+              <button type="button" id="close-registration" class="button button-outline button-small" hidden>Закрыть приём</button>
+            </div>
+            <p id="close-registration-message" class="small" role="status"></p>
             <p id="entries-review-message" class="small" role="status"></p>
             <p id="manage-entries-message" class="muted small" role="status"></p>
             <ul id="manage-entries-list" class="invitation-list"></ul>

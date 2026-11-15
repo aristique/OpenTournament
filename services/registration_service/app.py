@@ -6,13 +6,14 @@ import secrets
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
 from fastapi import Depends, FastAPI, Header, Request, Response, Security
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.security import APIKeyCookie
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy import create_engine, select
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.middleware.base import RequestResponseEndpoint
@@ -32,6 +33,7 @@ from services.registration_service.entries import (
     SubmitEntry,
     WithdrawEntry,
     decide,
+    freeze_registration,
     get_entry,
     list_entries,
     public_entries,
@@ -41,6 +43,11 @@ from services.registration_service.entries import (
 from services.registration_service.upstream import IdentityClient, TeamClient, TournamentClient
 
 SERVICE_NAME = "registration-service"
+
+
+class CloseRegistration(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    capacity: Literal[4, 8, 16, 32]
 
 
 def create_app() -> FastAPI:
@@ -54,6 +61,14 @@ def create_app() -> FastAPI:
     tournament = TournamentClient("TOURNAMENT_URL")
     identity_token = os.environ["REGISTRATION_IDENTITY_TOKEN"]
     team_token = os.environ["REGISTRATION_TEAM_TOKEN"]
+    tournament_token = os.environ["TOURNAMENT_REGISTRATION_TOKEN"]
+    if re.fullmatch(r"[a-f0-9]{64}", tournament_token) is None or tournament_token in {
+        identity_token,
+        team_token,
+    }:
+        raise RuntimeError(
+            "TOURNAMENT_REGISTRATION_TOKEN must be a distinct 64-character hex secret"
+        )
     allowed_origins = configured_origins(
         os.environ["REGISTRATION_ALLOWED_ORIGIN"],
         os.environ.get("WEB_ALLOWED_ORIGIN", ""),
@@ -174,6 +189,19 @@ def create_app() -> FastAPI:
         with engine.connect() as connection:
             return public_entries(connection, policy)
 
+    @app.post(
+        "/internal/v1/tournaments/{tournament_id}/close-registration", include_in_schema=False
+    )
+    def close_registration(
+        tournament_id: UUID,
+        command: CloseRegistration,
+        token: Annotated[str | None, Header(alias="X-Service-Token")] = None,
+    ) -> UUID:
+        if token is None or not secrets.compare_digest(token.encode(), tournament_token.encode()):
+            raise ServiceError(403, "internal_forbidden", "Доступ запрещён.")
+        with engine.begin() as connection:
+            return freeze_registration(connection, tournament_id, command.capacity)
+
     @app.get("/api/v1/tournaments/{tournament_id}/entries/mine")
     def mine(
         tournament_id: UUID,
@@ -204,6 +232,7 @@ def create_app() -> FastAPI:
         player: Annotated[IdentityContext, Depends(authorised_write)],
     ) -> Entry:
         policy = tournament.policy(tournament_id)
+        policy.require_accepting_entries()
         roster = team.roster(command.team_id, team_token)
         roster.require_eligible(player.user_id, policy.game_code)
         with engine.begin() as connection:

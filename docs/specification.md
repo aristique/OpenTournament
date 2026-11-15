@@ -122,7 +122,7 @@ OpenTournament помогает организатору провести люб
 - При принятии заново проверяются полномочия капитана и фактический состав команды; сохраняются версия и снимок. Между проверкой и сохранением состав может измениться, поэтому результат определяется именно полученным версионированным снимком, который демонстрируется организатору.
 - До закрытия организатор может отозвать допуск с причиной и освободить место. После фиксации списка заявки и составы турнира неизменны.
 - Дедлайн ограничивает подачу, изменение и принятие заявок. Организатор может заранее продлить его до нового будущего времени; сервис заявок получает новую версию политики. До подтверждения обновления интерфейс не обещает новый срок.
-- Закрытие проверяет ровно N принятых заявок и атомарно закрывает приём, возвращая неизменяемый снимок. Если заявок не хватает, операция отвечает конфликтом, без частичного закрытия.
+- Закрытие проверяет ровно N принятых заявок и атомарно фиксирует их, возвращая идентификатор снимка. Составы уже сохранены при допуске, а закрытие делает их неизменяемыми. Если заявок не хватает, операция отвечает конфликтом и приём остаётся открытым. После закрытия список принятых команд и история заявок доступны для чтения.
 
 ### 6.4. Отмена и запуск
 
@@ -319,7 +319,7 @@ Backend-стек принят пользователем. Совместимые
 | Сервис | Основные внешние операции |
 | --- | --- |
 | Identity | POST /auth/register; POST /auth/login; POST /auth/logout; GET /auth/session; GET /auth/me; PATCH /auth/me |
-| Tournament | GET /games; GET/POST /tournaments; GET/PATCH /tournaments/{id}; POST /tournaments/{id}/publish, /close-registration, /start, /cancel |
+| Tournament | GET /games; GET/POST /tournaments; GET /tournaments/{id}; PUT /me/tournaments/{id}; POST /me/tournaments/{id}/publish и /close-registration. Запуск и отмена запланированы |
 | Team | GET/POST /teams; GET /teams/{id}; POST /teams/{id}/invitations; POST /invitations/{id}/accept или /reject; DELETE /teams/{id}/members/{user_id} |
 | Registration | POST /tournaments/{id}/registrations; GET /tournaments/{id}/registrations; POST /registrations/{id}/accept, /reject, /withdraw, /revoke |
 | Match | GET /tournaments/{id}/bracket; GET /matches/{id}; PUT /matches/{id}/result; POST /matches/{id}/corrections |

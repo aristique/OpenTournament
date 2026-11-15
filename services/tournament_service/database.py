@@ -26,6 +26,7 @@ tournaments = Table(
     Column("registration_deadline", DateTime(timezone=True), nullable=False),
     Column("starts_at", DateTime(timezone=True), nullable=False),
     Column("status", String(24), nullable=False),
+    Column("registration_snapshot_id", Uuid),
 )
 
 

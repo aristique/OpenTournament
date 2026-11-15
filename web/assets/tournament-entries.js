@@ -27,7 +27,8 @@ export function setupTournamentEntries(getSession) {
   const submissions = new Set();
 
   const basePath = () => `/api/v1/tournaments/${tournament.id}/entries`;
-  const isOpen = () => Date.parse(tournament.registration_deadline) > Date.now();
+  const isOpen = () => tournament.status === "registration_open"
+    && Date.parse(tournament.registration_deadline) > Date.now();
 
   function clear() {
     version += 1;
@@ -45,7 +46,7 @@ export function setupTournamentEntries(getSession) {
 
   function show(item) {
     clear();
-    if (item.status !== "registration_open") return;
+    if (item.status === "draft") return;
     tournament = item;
     $("tournament-entries").hidden = false;
     refresh();
@@ -123,7 +124,9 @@ export function setupTournamentEntries(getSession) {
   function entryRow(entry, organiser) {
     const row = element("li", "entry-row");
     const label = element("div", "invitation-heading");
-    label.append(element("strong", "", entry.team_name), element("span", "entry-status", statuses[entry.status]));
+    const status = tournament.status === "registration_closed" && entry.status === "pending"
+      ? "Не допущена" : statuses[entry.status];
+    label.append(element("strong", "", entry.team_name), element("span", "entry-status", status));
     row.append(label);
     if (entry.reason) row.append(element("p", "muted small entry-rejection", entry.reason));
     if (entry.roster_snapshot) row.append(snapshotView(entry.roster_snapshot));
@@ -174,8 +177,10 @@ export function setupTournamentEntries(getSession) {
         $("my-entries-list").replaceChildren(...ownEntries.map((entry) => entryRow(entry, false)));
         return ownEntries.length ? "" : "Заявок пока нет.";
       }, activeVersion));
-      loads.push(load(Promise.all([mine, request("/api/v1/me/teams")]), "entry-form-hint", ([ownEntries, teams]) =>
-        renderTeamChoices(teams, ownEntries), activeVersion));
+      if (tournament.status === "registration_open") {
+        loads.push(load(Promise.all([mine, request("/api/v1/me/teams")]), "entry-form-hint", ([ownEntries, teams]) =>
+          renderTeamChoices(teams, ownEntries), activeVersion));
+      }
     }
     if (isOwner) {
       loads.push(load(request(`${path}/manage`), "manage-entries-message", (entries) => {

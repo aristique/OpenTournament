@@ -59,17 +59,51 @@ class PublicEntries(BaseModel):
     accepted_teams: list[AcceptedTeam]
 
 
-def lock_registration(connection: Connection, tournament_id: UUID) -> None:
+def lock_registration(connection: Connection, tournament_id: UUID) -> UUID | None:
     connection.execute(
         insert_unique(registration_locks)
         .values(tournament_id=tournament_id)
         .on_conflict_do_nothing()
     )
-    connection.execute(
-        select(registration_locks.c.tournament_id)
+    snapshot_id: UUID | None = connection.execute(
+        select(registration_locks.c.snapshot_id)
         .where(registration_locks.c.tournament_id == tournament_id)
         .with_for_update()
     ).scalar_one()
+    return snapshot_id
+
+
+def require_mutable_entries(connection: Connection, policy: TournamentPolicy) -> None:
+    if lock_registration(connection, policy.id) is not None:
+        raise ServiceError(409, "registration_closed", "Приём заявок закрыт.")
+    policy.require_accepting_entries()
+
+
+def accepted_count(connection: Connection, tournament_id: UUID) -> int:
+    count: int = connection.execute(
+        select(func.count())
+        .select_from(entries)
+        .where(entries.c.tournament_id == tournament_id, entries.c.status == "accepted")
+    ).scalar_one()
+    return count
+
+
+def freeze_registration(connection: Connection, tournament_id: UUID, capacity: int) -> UUID:
+    snapshot_id = lock_registration(connection, tournament_id)
+    if snapshot_id is not None:
+        return snapshot_id
+    if accepted_count(connection, tournament_id) != capacity:
+        raise ServiceError(
+            409, "registration_not_full", "Закрыть приём можно после набора всех команд."
+        )
+    # The accepted entries already hold the rosters. The snapshot freezes them in place.
+    snapshot_id = uuid4()
+    connection.execute(
+        update(registration_locks)
+        .where(registration_locks.c.tournament_id == tournament_id)
+        .values(snapshot_id=snapshot_id)
+    )
+    return snapshot_id
 
 
 def get_entry(connection: Connection, tournament_id: UUID, entry_id: UUID) -> Entry:
@@ -112,7 +146,7 @@ def public_entries(connection: Connection, policy: TournamentPolicy) -> PublicEn
 def submit(
     connection: Connection, policy: TournamentPolicy, roster: TeamRoster, captain: UUID
 ) -> Entry:
-    lock_registration(connection, policy.id)
+    require_mutable_entries(connection, policy)
     existing = (
         connection.execute(
             select(entries).where(
@@ -149,12 +183,7 @@ def submit(
 def reserve_players(
     connection: Connection, policy: TournamentPolicy, entry: Entry, snapshot: RosterSnapshot
 ) -> None:
-    occupied = connection.execute(
-        select(func.count())
-        .select_from(entries)
-        .where(entries.c.tournament_id == policy.id, entries.c.status == "accepted")
-    ).scalar_one()
-    if occupied >= policy.team_capacity:
+    if accepted_count(connection, policy.id) >= policy.team_capacity:
         raise ServiceError(409, "tournament_full", "Все места в турнире заняты.")
     registered = connection.scalars(
         insert_unique(accepted_players)
@@ -210,7 +239,7 @@ def decide(
     command: EntryDecision,
     snapshot: RosterSnapshot | None,
 ) -> Entry:
-    lock_registration(connection, policy.id)
+    require_mutable_entries(connection, policy)
     entry = get_entry(connection, policy.id, entry_id)
     desired = "accepted" if command.decision == "accept" else "rejected"
     if entry.status == desired and entry.reason == command.reason:
@@ -232,7 +261,7 @@ def decide(
 def withdraw(
     connection: Connection, policy: TournamentPolicy, entry_id: UUID, player_id: UUID
 ) -> Entry:
-    lock_registration(connection, policy.id)
+    require_mutable_entries(connection, policy)
     entry = get_entry(connection, policy.id, entry_id)
     if entry.submitted_by != player_id:
         raise ServiceError(404, "entry_not_found", "Заявка не найдена.")

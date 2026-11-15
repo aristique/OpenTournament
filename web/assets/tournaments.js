@@ -15,6 +15,7 @@ function localDateInput(instant) {
 
 function tournamentStatus(tournament) {
   if (tournament.status === "draft") return "Черновик";
+  if (tournament.status === "registration_closed") return "Приём заявок закрыт";
   return Date.parse(tournament.registration_deadline) <= Date.now() ? "Срок регистрации истёк" : "Опубликован";
 }
 
@@ -97,7 +98,11 @@ export function setupTournaments({ getSession, getGames, go, signIn, gameLabels 
       block.append(name, content);
       return block;
     }));
-    $("tournament-controls").hidden = tournament.status !== "draft" || tournament.owner_id !== getSession()?.user.id;
+    const isOwner = tournament.owner_id === getSession()?.user.id;
+    $("tournament-controls").hidden = tournament.status !== "draft" || !isOwner;
+    $("close-registration").hidden = tournament.status !== "registration_open" || !isOwner;
+    $("close-registration").disabled = false;
+    $("close-registration-message").textContent = "";
     entries.show(tournament);
   }
 
@@ -241,9 +246,36 @@ export function setupTournaments({ getSession, getGames, go, signIn, gameLabels 
     }
   }
 
+  async function closeRegistration() {
+    const session = getSession();
+    if (current?.status !== "registration_open" || !session) return;
+    const activeVersion = version;
+    const button = $("close-registration");
+    const message = $("close-registration-message");
+    button.disabled = true;
+    message.textContent = "";
+    try {
+      const tournament = await request(`/api/v1/me/tournaments/${current.id}/close-registration`, {
+        method: "POST", body: {}, csrf: session.csrf_token,
+      });
+      if (activeVersion === version) {
+        showTournament(tournament);
+        message.textContent = "Приём закрыт. Список участников зафиксирован.";
+      }
+    } catch (error) {
+      if (activeVersion === version) {
+        message.textContent = error.status === 503
+          ? "Не удалось подтвердить закрытие. Попробуй ещё раз." : error.message;
+      }
+    } finally {
+      if (activeVersion === version) button.disabled = false;
+    }
+  }
+
   $("new-tournament").addEventListener("click", () => openEditor());
   $("edit-tournament").addEventListener("click", () => { if (current) openEditor(current); });
   $("publish-tournament").addEventListener("click", publish);
+  $("close-registration").addEventListener("click", closeRegistration);
   $("cancel-tournament-edit").addEventListener("click", () => {
     $("tournament-editor").hidden = true;
     $("tournaments-page").hidden = Boolean(editId);

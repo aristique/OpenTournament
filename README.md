@@ -65,6 +65,7 @@ python -m venv .venv
 
 - [Локальный список задач](docs/tasks/README.md)
 - [Личные и командные чаты](docs/tasks/T010-chats.md)
+- [Закрытие приёма заявок](docs/tasks/T011-close-registration.md)
 - [Заявки на участие в турнире](docs/tasks/T009-tournament-entries.md)
 - [Создание и публикация турниров](docs/tasks/T008-tournament-publication.md)
 - [Друзья и приглашения по никнейму](docs/tasks/T007a-friends-and-nicknames.md)

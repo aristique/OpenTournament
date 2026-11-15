@@ -1,3 +1,4 @@
+import json
 import os
 import re
 import secrets
@@ -6,14 +7,15 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Request, Security
 from fastapi.security import APIKeyCookie
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError
 from sqlalchemy.engine import Engine
 
 from services.common.browser_security import configured_origins, source_is_allowed
-from services.common.service_client import IdentityContext, ServiceClient, ServiceError
+from services.common.service_client import IdentityContext, ServiceClient, ServiceError, error_code
 from services.tournament_service.tournaments import (
     Tournament,
     TournamentSettings,
+    confirm_registration_closed,
     create_draft,
     get_tournament,
     list_tournaments,
@@ -22,7 +24,7 @@ from services.tournament_service.tournaments import (
 )
 
 
-class PublishTournament(BaseModel):
+class EmptyCommand(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
@@ -31,6 +33,13 @@ def create_router(engine: Engine) -> APIRouter:
     cookie_auth = APIKeyCookie(name="opentournament_session", auto_error=False)
     identity = ServiceClient("IDENTITY_URL")
     token = os.environ["TOURNAMENT_IDENTITY_TOKEN"]
+    registration = ServiceClient("REGISTRATION_URL")
+    registration_token = os.environ["TOURNAMENT_REGISTRATION_TOKEN"]
+    snapshot_schema = TypeAdapter(UUID)
+    if re.fullmatch(r"[a-f0-9]{64}", registration_token) is None or registration_token == token:
+        raise RuntimeError(
+            "TOURNAMENT_REGISTRATION_TOKEN must be a distinct 64-character hex secret"
+        )
     allowed_origins = configured_origins(
         os.environ["TOURNAMENT_ALLOWED_ORIGIN"], os.environ.get("WEB_ALLOWED_ORIGIN", "")
     )
@@ -104,10 +113,51 @@ def create_router(engine: Engine) -> APIRouter:
     @router.post("/me/tournaments/{tournament_id}/publish", dependencies=[Depends(browser_write)])
     def publish(
         tournament_id: UUID,
-        _: PublishTournament,
+        _: EmptyCommand,
         player: Annotated[IdentityContext, Depends(authorised_write)],
     ) -> Tournament:
         with engine.begin() as connection:
             return publish_draft(connection, tournament_id, player.user_id)
+
+    @router.post(
+        "/me/tournaments/{tournament_id}/close-registration",
+        dependencies=[Depends(browser_write)],
+    )
+    def close_registration(
+        tournament_id: UUID,
+        _: EmptyCommand,
+        player: Annotated[IdentityContext, Depends(authorised_write)],
+    ) -> Tournament:
+        with engine.connect() as connection:
+            current = get_tournament(connection, tournament_id, player.user_id)
+        if current.status == "registration_closed":
+            return current
+        if current.status != "registration_open":
+            raise ServiceError(409, "registration_not_open", "Сначала опубликуй турнир.")
+        status, body = registration.request(
+            f"/internal/v1/tournaments/{tournament_id}/close-registration",
+            data=json.dumps({"capacity": current.team_capacity}).encode(),
+            headers={"Content-Type": "application/json", "X-Service-Token": registration_token},
+        )
+        if status == 409 and error_code(body) == "registration_not_full":
+            raise ServiceError(
+                409, "registration_not_full", "Закрыть приём можно после набора всех команд."
+            )
+        snapshot_id = None
+        if status == 200:
+            try:
+                snapshot_id = snapshot_schema.validate_json(body)
+            except ValidationError:
+                pass
+        if snapshot_id is None:
+            raise ServiceError(
+                503, "dependency_unavailable", "Не удалось подтвердить закрытие приёма."
+            )
+        # Retrying after an uncertain response gets the same snapshot from registration.
+        with engine.begin() as connection:
+            current = get_tournament(connection, tournament_id, player.user_id, lock=True)
+            if current.status == "registration_closed":
+                return current
+            return confirm_registration_closed(connection, current, snapshot_id)
 
     return router

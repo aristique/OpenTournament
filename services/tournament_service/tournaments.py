@@ -49,7 +49,8 @@ class TournamentSettings(BaseModel):
 class Tournament(TournamentSettings):
     id: UUID
     owner_id: UUID
-    status: Literal["draft", "registration_open"]
+    status: Literal["draft", "registration_open", "registration_closed"]
+    registration_snapshot_id: UUID | None = Field(default=None, exclude=True)
 
 
 def require_game(connection: Connection, code: str) -> None:
@@ -75,9 +76,7 @@ def create_draft(
 
 def list_tournaments(connection: Connection, owner_id: UUID | None = None) -> list[Tournament]:
     visible = (
-        tournaments.c.status == "registration_open"
-        if owner_id is None
-        else tournaments.c.owner_id == owner_id
+        tournaments.c.status != "draft" if owner_id is None else tournaments.c.owner_id == owner_id
     )
     rows = connection.execute(
         select(tournaments).where(visible).order_by(tournaments.c.starts_at, tournaments.c.id)
@@ -89,9 +88,7 @@ def get_tournament(
     connection: Connection, tournament_id: UUID, owner_id: UUID | None = None, *, lock: bool = False
 ) -> Tournament:
     visible = (
-        tournaments.c.status == "registration_open"
-        if owner_id is None
-        else tournaments.c.owner_id == owner_id
+        tournaments.c.status != "draft" if owner_id is None else tournaments.c.owner_id == owner_id
     )
     query = select(tournaments).where(tournaments.c.id == tournament_id, visible)
     if lock:
@@ -126,7 +123,7 @@ def update_draft(
 
 def publish_draft(connection: Connection, tournament_id: UUID, owner_id: UUID) -> Tournament:
     current = get_tournament(connection, tournament_id, owner_id, lock=True)
-    if current.status == "registration_open":
+    if current.status != "draft":
         return current
     if current.registration_deadline <= datetime.now(UTC):
         raise ServiceError(
@@ -137,6 +134,22 @@ def publish_draft(connection: Connection, tournament_id: UUID, owner_id: UUID) -
             update(tournaments)
             .where(tournaments.c.id == current.id)
             .values(status="registration_open")
+            .returning(tournaments)
+        )
+        .mappings()
+        .one()
+    )
+    return Tournament.model_validate(row)
+
+
+def confirm_registration_closed(
+    connection: Connection, current: Tournament, snapshot_id: UUID
+) -> Tournament:
+    row = (
+        connection.execute(
+            update(tournaments)
+            .where(tournaments.c.id == current.id)
+            .values(status="registration_closed", registration_snapshot_id=snapshot_id)
             .returning(tournaments)
         )
         .mappings()

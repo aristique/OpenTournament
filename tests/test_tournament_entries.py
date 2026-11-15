@@ -144,7 +144,13 @@ def test_two_organiser_requests_cannot_take_the_last_place(stack: ComposeStack) 
         owner, _, _ = players.enter_context(player(stack, "Organiser"))
         tournament = published_tournament(owner, team_capacity=4)
         path = f"/api/v1/tournaments/{tournament}/entries"
+        close_path = f"/api/v1/me/tournaments/{tournament}/close-registration"
+        early = owner.post(close_path, json={})
+        assert early.status_code == 409
+        assert early.json()["code"] == "registration_not_full"
         contenders = []
+        first_entry = None
+        first_captain = None
         for index in range(5):
             captain, _, _ = players.enter_context(player(stack, f"Captain {index}"))
             team = full_team(stack, players, captain)
@@ -153,6 +159,9 @@ def test_two_organiser_requests_cannot_take_the_last_place(stack: ComposeStack) 
             decision = f"{path}/{submitted.json()['id']}/decision"
             if index < 3:
                 assert owner.post(decision, json={"decision": "accept"}).status_code == 200
+                if index == 0:
+                    first_entry = submitted.json()["id"]
+                    first_captain = captain
             else:
                 contenders.append(decision)
 
@@ -180,6 +189,55 @@ def test_two_organiser_requests_cannot_take_the_last_place(stack: ComposeStack) 
         states = [item["status"] for item in owner.get(f"{path}/manage").json()]
         assert states.count("accepted") == 4
         assert states.count("pending") == 1
+
+        assert first_captain is not None and first_entry is not None
+        assert first_captain.post(close_path, json={}).status_code == 404
+        stack.run("pause", "registration")
+        try:
+            assert owner.post(close_path, json={}).status_code == 503
+            assert (
+                owner.get(f"/api/v1/tournaments/{tournament}").json()["status"]
+                == "registration_open"
+            )
+        finally:
+            stack.run("unpause", "registration")
+        before = owner.get(f"{path}/manage").json()
+
+        # Simulate a committed freeze whose confirmation never reached the tournament service.
+        internal = f"/internal/v1/tournaments/{tournament}/close-registration"
+        assert owner.post(internal, json={"capacity": 4}).status_code == 404
+        with Client(base_url=stack.base_url("registration"), trust_env=False) as service:
+            assert service.post(internal, json={"capacity": 4}).status_code == 403
+            headers = {"X-Service-Token": stack.environment["TOURNAMENT_REGISTRATION_TOKEN"]}
+            frozen = service.post(internal, json={"capacity": 4}, headers=headers)
+            assert frozen.status_code == 200
+            assert (
+                service.post(internal, json={"capacity": 4}, headers=headers).json()
+                == frozen.json()
+            )
+        assert (
+            owner.get(f"/api/v1/tournaments/{tournament}").json()["status"] == "registration_open"
+        )
+        blocked = first_captain.post(f"{path}/{first_entry}/withdraw", json={})
+        assert blocked.status_code == 409 and blocked.json()["code"] == "registration_closed"
+
+        closed = owner.post(close_path, json={})
+        assert closed.status_code == 200
+        assert closed.json()["status"] == "registration_closed"
+        assert owner.post(close_path, json={}).json() == closed.json()
+        assert (
+            owner.post(f"/api/v1/me/tournaments/{tournament}/publish", json={}).json()
+            == closed.json()
+        )
+        assert first_captain.get(f"/api/v1/tournaments/{tournament}").json() == closed.json()
+        assert first_captain.get(f"{path}/mine").json()[0]["id"] == first_entry
+        blocked = first_captain.post(f"{path}/{first_entry}/withdraw", json={})
+        assert blocked.status_code == 409 and blocked.json()["code"] == "registration_closed"
+        blocked = owner.post(
+            f"{path}/{first_entry}/decision", json={"decision": "revoke", "reason": "test"}
+        )
+        assert blocked.status_code == 409 and blocked.json()["code"] == "registration_closed"
+        assert owner.get(f"{path}/manage").json() == before
 
 
 def test_if_team_service_is_unavailable_entry_stays_pending(stack: ComposeStack) -> None:

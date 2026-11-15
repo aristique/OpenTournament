@@ -14,9 +14,14 @@ class TournamentPolicy(BaseModel):
     game_code: str
     team_capacity: Literal[4, 8, 16, 32]
     registration_deadline: AwareDatetime
-    status: Literal["registration_open"]
+    status: Literal["registration_open", "registration_closed"]
+
+    def require_accepting_entries(self) -> None:
+        if self.status == "registration_closed":
+            raise ServiceError(409, "registration_closed", "Приём заявок закрыт.")
 
     def require_open(self) -> None:
+        self.require_accepting_entries()
         if self.registration_deadline <= datetime.now(UTC):
             raise ServiceError(409, "registration_deadline_passed", "Срок подачи заявок истёк.")
 
