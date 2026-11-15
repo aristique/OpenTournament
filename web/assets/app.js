@@ -102,6 +102,8 @@ function setSession(session) {
     state.teams = [];
     state.teamsStatus = "idle";
     state.filter = "all";
+    setInboxOpen(false);
+    renderInboxCount(0);
     $("inbox-list").replaceChildren();
     $("friend-list").replaceChildren();
     $("friend-request-list").replaceChildren();
@@ -116,13 +118,9 @@ function setSession(session) {
   renderTeams();
   renderFilters();
   renderGames();
-  $("inbox").hidden = !session;
-  $("friends-panel").hidden = !session;
   $("own-nickname").textContent = session?.user.nickname || "";
-  if (session && location.pathname === "/") {
-    loadInbox();
-    loadFriends();
-  }
+  if (session) loadInbox();
+  if (session && location.pathname === "/friends") loadFriends();
   if (state.card) renderCard(state.card);
   if (isTournamentPath(location.pathname)) tournamentPages.render(location.pathname);
 }
@@ -131,6 +129,8 @@ function renderAccount() {
   $("session-loading").hidden = state.sessionStatus !== "loading";
   $("guest-actions").hidden = state.sessionStatus === "loading" || Boolean(state.session);
   $("user-actions").hidden = !state.session;
+  $("friends-panel").hidden = !state.session;
+  $("friends-guest").hidden = state.sessionStatus !== "guest";
   if (state.session) {
     $("account-name").textContent = state.session.user.display_name;
     $("account-avatar").textContent = initials(state.session.user.display_name);
@@ -676,6 +676,18 @@ async function answerFriendRequest(item, decision, actions) {
   }
 }
 
+function setInboxOpen(open) {
+  if ($("inbox").hidden === !open) return;
+  $("inbox").hidden = !open;
+  $("inbox-toggle").setAttribute("aria-expanded", String(open));
+}
+
+function renderInboxCount(count) {
+  $("inbox-count").hidden = count === 0;
+  $("inbox-count").textContent = count > 9 ? "9+" : String(count);
+  $("inbox-toggle").setAttribute("aria-label", count ? `Входящие приглашения (${count})` : "Входящие приглашения");
+}
+
 async function loadInbox(feedback = "") {
   const session = state.session;
   if (!session) return;
@@ -684,6 +696,8 @@ async function loadInbox(feedback = "") {
   try {
     const invitations = await request("/api/v1/me/invitations");
     if (state.session !== session || version !== inboxVersion) return;
+    renderInboxCount(invitations.length);
+    const restoreFocus = $("inbox-list").contains(document.activeElement);
     $("inbox-list").replaceChildren(...invitations.map((invitation) => {
       const teamLink = node("a", "invitation-team-link", invitation.team_name);
       teamLink.href = `/teams/${invitation.team_id}`;
@@ -696,6 +710,7 @@ async function loadInbox(feedback = "") {
       decline.addEventListener("click", () => answerInvitation(invitation, "decline", actions));
       return invitationRow(teamLink, gameLabels[invitation.game_code] || invitation.game_code, actions);
     }));
+    if (restoreFocus) $("inbox-refresh").focus();
     $("inbox-message").textContent = feedback || (invitations.length ? "" : "Нет новых приглашений.");
   } catch (error) {
     if (state.session !== session || version !== inboxVersion) return;
@@ -965,7 +980,10 @@ function setupScrollHeader() {
       revealHeader();
     } else if (movement > 0) {
       downwardDistance += movement;
-      if (downwardDistance >= 8) document.documentElement.classList.add("header-hidden");
+      if (downwardDistance >= 8) {
+        setInboxOpen(false);
+        document.documentElement.classList.add("header-hidden");
+      }
     }
   }, { passive: true });
   topbar.addEventListener("focusin", revealHeader);
@@ -980,6 +998,7 @@ function isTournamentPath(path) {
 
 function renderRoute() {
   revealHeader();
+  setInboxOpen(false);
   cardVersion += 1;
   resetSentInvitations();
   const path = location.pathname;
@@ -987,22 +1006,20 @@ function renderRoute() {
   if (!match) state.card = null;
   $("teams-page").hidden = path !== "/";
   $("games-page").hidden = path !== "/games";
+  $("friends-page").hidden = path !== "/friends";
   $("team-page").hidden = !match;
-  const activeNav = isTournamentPath(path) ? "tournaments" : (path === "/games" ? "games" : "teams");
+  const activeNav = isTournamentPath(path) ? "tournaments" : ({ "/games": "games", "/friends": "friends" }[path] || "teams");
   document.querySelectorAll("[data-nav]").forEach((link) => {
     if (link.dataset.nav === activeNav) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   });
-  const title = { teams: "Мои команды", games: "Игры", tournaments: "Турниры" }[activeNav];
-  const section = { teams: "Командная площадка", games: "Каталог дисциплин", tournaments: "Турниры" }[activeNav];
+  const title = { teams: "Мои команды", games: "Игры", tournaments: "Турниры", friends: "Друзья" }[activeNav];
+  const section = { teams: "Командная площадка", games: "Каталог дисциплин", tournaments: "Турниры", friends: "Друзья" }[activeNav];
   $("topbar-section").textContent = match ? "Команда / Состав" : section;
   document.title = `${title} — OpenTournament`;
   tournamentPages.render(path);
   if (match) loadCard(match[1]);
-  if (path === "/") {
-    loadInbox();
-    loadFriends();
-  }
+  if (path === "/friends") loadFriends();
 }
 
 function go(path) {
@@ -1013,10 +1030,17 @@ function go(path) {
 }
 
 document.addEventListener("click", (event) => {
+  if (!event.target.closest("#inbox, #inbox-toggle")) setInboxOpen(false);
   const link = event.target.closest("a[data-route]");
   if (link && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.button === 0) {
     event.preventDefault();
     go(new URL(link.href).pathname);
+  }
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !$("inbox").hidden && !document.querySelector("dialog[open]")) {
+    setInboxOpen(false);
+    $("inbox-toggle").focus();
   }
 });
 document.querySelectorAll("[data-auth]").forEach((button) => button.addEventListener("click", () => { afterLogin = false; openAuth(button.dataset.auth); }));
@@ -1033,6 +1057,11 @@ $("logout-button").addEventListener("click", logout);
 $("teams-retry").addEventListener("click", () => state.session ? retryTeamsAndCreation() : restoreSession());
 $("notice-retry").addEventListener("click", () => noticeAction?.());
 $("card-retry").addEventListener("click", renderRoute);
+$("inbox-toggle").addEventListener("click", () => {
+  const open = $("inbox").hidden;
+  setInboxOpen(open);
+  if (open) loadInbox();
+});
 $("inbox-refresh").addEventListener("click", () => loadInbox());
 $("sent-refresh").addEventListener("click", refreshTeamInvitations);
 $("invite-form").addEventListener("submit", invitePlayer);

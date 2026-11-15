@@ -61,7 +61,7 @@ def test_site_and_local_assets_are_available(stack: ComposeStack) -> None:
 
 def test_web_serves_direct_page_routes_and_blocks_private_routes(stack: ComposeStack) -> None:
     with Client(base_url=stack.base_url("web"), timeout=12, trust_env=False) as client:
-        for path in ("/games", f"/teams/{uuid4()}"):
+        for path in ("/games", "/friends", f"/teams/{uuid4()}"):
             page = client.get(path)
             assert page.status_code == 200
             assert "text/html" in page.headers["content-type"]
