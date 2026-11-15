@@ -1,6 +1,6 @@
 import os
 
-from sqlalchemy import Column, MetaData, String, Table, Uuid
+from sqlalchemy import Column, DateTime, ForeignKey, Integer, MetaData, String, Table, Uuid, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.engine import URL
 
@@ -12,6 +12,18 @@ brackets = Table(
     Column("launch_id", Uuid, nullable=False, unique=True),
     Column("request_hash", String(64), nullable=False),
     Column("document", JSONB, nullable=False),
+)
+series_results = Table(
+    "series_results",
+    metadata,
+    Column("tournament_id", Uuid, ForeignKey("brackets.tournament_id"), primary_key=True),
+    Column("match_id", String(12), primary_key=True),
+    Column("left_score", Integer, nullable=False),
+    Column("right_score", Integer, nullable=False),
+    Column("winner_id", Uuid, nullable=False),
+    Column("recorded_by", Uuid, nullable=False),
+    Column("recorded_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    Column("version", Integer, nullable=False),
 )
 
 

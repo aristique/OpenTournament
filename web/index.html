@@ -224,6 +224,22 @@
     <button id="chat-send" class="button button-primary" type="submit">Отправить</button>
   </form>
 </dialog>
+<dialog id="score-dialog" aria-labelledby="score-title">
+  <div class="dialog-header">
+    <h2 id="score-title">Результат встречи</h2>
+    <button type="button" class="button button-icon" data-close="score-dialog" aria-label="Закрыть окно счёта"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#close"></use></svg></button>
+  </div>
+  <p id="score-format" class="muted small"></p>
+  <form id="score-form" method="post">
+    <div class="score-inputs">
+      <div class="field"><label id="score-left-team" for="score-left"></label><input id="score-left" type="number" min="0" step="1" inputmode="numeric" required></div>
+      <div class="field"><label id="score-right-team" for="score-right"></label><input id="score-right" type="number" min="0" step="1" inputmode="numeric" required></div>
+    </div>
+    <p id="score-preview" class="small" aria-live="polite"></p>
+    <p id="score-error" class="small" role="alert"></p>
+    <button id="score-submit" type="submit" class="button button-primary button-full">Сохранить счёт</button>
+  </form>
+</dialog>
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 <template id="team-card-template"><a class="team-card" data-route><div class="team-card-art"><span class="game-tag"></span><span class="card-arrow"><svg class="icon"><use href="/assets/icons.svg#arrow"></use></svg></span><span class="team-card-emblem"></span></div><div class="team-card-body"><h3></h3><div class="team-card-meta"><span class="member-count"></span><span class="captain-label"><svg class="icon"><use href="/assets/icons.svg#crown"></use></svg>Капитан</span></div><div class="member-track" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div></div></a></template>
 <template id="game-card-template"><article class="game-card"><div class="game-card-art" aria-hidden="true"><img class="game-cover" alt="" loading="lazy" decoding="async"></div><div class="game-card-body"><div><h3></h3><p></p></div><button class="button button-icon" aria-label="Создать команду"><svg class="icon"><use href="/assets/icons.svg#arrow"></use></svg></button></div></article></template>

@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.engine import Connection
 
+from services.common.match_result import SeriesResult
 from services.common.service_client import ServiceError
 from services.match_service.bracket import (
     BracketFormat,
@@ -65,6 +66,7 @@ class Fixture(BaseModel):
     best_of: int
     status: MatchStatus
     slots: tuple[Slot, Slot]
+    result: SeriesResult | None = None
 
 
 class BracketView(BaseModel):
@@ -72,6 +74,7 @@ class BracketView(BaseModel):
     bracket_format: BracketFormat
     teams: list[DrawTeam]
     matches: list[Fixture]
+    champion_id: UUID | None = None
 
 
 def slot(source: Source) -> Slot:
@@ -133,10 +136,9 @@ def ensure_bracket(connection: Connection, tournament_id: UUID, command: CreateB
     return launch_id
 
 
-def read_bracket(connection: Connection, tournament_id: UUID) -> BracketView:
-    data = connection.scalar(
-        select(brackets.c.document).where(brackets.c.tournament_id == tournament_id)
-    )
+def read_bracket(connection: Connection, tournament_id: UUID, *, lock: bool = False) -> BracketView:
+    query = select(brackets.c.document).where(brackets.c.tournament_id == tournament_id)
+    data = connection.scalar(query.with_for_update() if lock else query)
     if data is None:
         raise ServiceError(404, "bracket_not_found", "Сетка пока недоступна.")
     return BracketView.model_validate(data)

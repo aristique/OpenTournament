@@ -2346,3 +2346,34 @@ input[aria-invalid=true] {
 .bracket-slots a:hover {
   text-decoration:underline
 }
+.bracket-slots .scored-slot {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto;
+  gap:8px
+}
+.winning-slot,.bracket-champion {
+  color:#c0c7ff
+}
+.bracket-champion {
+  margin:12px 0;
+  font-weight:700
+}
+.score-action {
+  margin-top:5px
+}
+.score-inputs {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:12px;
+  margin-top:12px
+}
+.score-inputs .field {
+  min-width:0;
+  overflow-wrap:anywhere
+}
+#score-preview,#score-error {
+  margin-top:8px
+}
+#score-error {
+  color:var(--danger)
+}

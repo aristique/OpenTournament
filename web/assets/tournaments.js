@@ -1,5 +1,6 @@
 import { request } from "./api.js";
 import { renderBracket } from "./bracket.js";
+import { setupScore } from "./score.js";
 import { setupTournamentEntries } from "./tournament-entries.js";
 
 const bracketLabels = {
@@ -24,6 +25,12 @@ function tournamentStatus(tournament) {
 
 export function setupTournaments({ getSession, getGames, go, signIn, gameLabels }) {
   const entries = setupTournamentEntries(getSession);
+  const score = setupScore({
+    getSession,
+    onSaved: (tournament) => {
+      if (current === tournament) return loadBracket(tournament);
+    },
+  });
   const form = $("tournament-form");
   const submitButton = form.querySelector("button[type=submit]");
   let version = 0;
@@ -119,17 +126,24 @@ export function setupTournaments({ getSession, getGames, go, signIn, gameLabels 
 
   async function loadBracket(tournament) {
     const message = $("bracket-message");
-    $("bracket-refresh").hidden = true;
+    const refresh = $("bracket-refresh");
+    refresh.hidden = false;
+    refresh.disabled = true;
     message.textContent = "Загружаем сетку…";
     try {
       const bracket = await request(`/api/v1/tournaments/${tournament.id}/bracket`);
       if (current !== tournament) return;
-      renderBracket($("bracket-content"), bracket);
+      const edit = getSession()?.user.id === tournament.owner_id
+        ? (match, teams) => score.open(tournament, bracket, match, teams)
+        : null;
+      renderBracket($("bracket-content"), bracket, edit);
+      $("tournament-status").textContent = bracket.champion_id ? "Турнир завершён" : tournamentStatus(tournament);
       message.textContent = "";
     } catch (error) {
       if (current !== tournament) return;
       message.textContent = error.message;
-      $("bracket-refresh").hidden = false;
+    } finally {
+      if (current === tournament) refresh.disabled = false;
     }
   }
 
@@ -152,6 +166,7 @@ export function setupTournaments({ getSession, getGames, go, signIn, gameLabels 
   }
 
   function render(path) {
+    score.close();
     entries.clear();
     const activeVersion = ++version;
     current = null;

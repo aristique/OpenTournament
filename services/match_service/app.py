@@ -11,9 +11,11 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import create_engine, select
 from sqlalchemy.exc import SQLAlchemyError
 
+from services.common.match_result import SeriesResult
 from services.common.service_client import ServiceError
-from services.match_service.database import brackets, database_url
-from services.match_service.fixtures import BracketView, CreateBracket, ensure_bracket, read_bracket
+from services.match_service.database import brackets, database_url, series_results
+from services.match_service.fixtures import BracketView, CreateBracket, ensure_bracket
+from services.match_service.results import RecordScore, record_score, visible_bracket
 
 
 def create_app() -> FastAPI:
@@ -68,6 +70,7 @@ def create_app() -> FastAPI:
     def ready() -> dict[str, str]:
         with engine.connect() as connection:
             connection.execute(select(brackets).limit(0))
+            connection.execute(select(series_results).limit(0))
         return {"status": "ready", "service": "match-service"}
 
     @app.post(
@@ -82,6 +85,15 @@ def create_app() -> FastAPI:
     @app.get("/api/v1/tournaments/{tournament_id}/bracket")
     def bracket(tournament_id: UUID) -> BracketView:
         with engine.connect() as connection:
-            return read_bracket(connection, tournament_id)
+            return visible_bracket(connection, tournament_id)
+
+    @app.post(
+        "/internal/v1/tournaments/{tournament_id}/matches/{match_id}/result",
+        include_in_schema=False,
+        dependencies=[Depends(require_tournament)],
+    )
+    def save_result(tournament_id: UUID, match_id: str, command: RecordScore) -> SeriesResult:
+        with engine.begin() as connection:
+            return record_score(connection, tournament_id, match_id, command)
 
     return app

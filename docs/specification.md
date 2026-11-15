@@ -326,7 +326,7 @@ Backend-стек принят пользователем. Совместимые
 | Tournament | GET /games; GET/POST /tournaments; GET /tournaments/{id}; PUT /me/tournaments/{id}; POST /me/tournaments/{id}/publish, /close-registration и /start. Отмена запланирована |
 | Team | GET/POST /teams; GET /teams/{id}; POST /teams/{id}/invitations; POST /invitations/{id}/accept или /reject; DELETE /teams/{id}/members/{user_id} |
 | Registration | POST /tournaments/{id}/registrations; GET /tournaments/{id}/registrations; POST /registrations/{id}/accept, /reject, /withdraw, /revoke |
-| Match | GET /tournaments/{id}/bracket; GET /matches/{id}; PUT /matches/{id}/result; POST /matches/{id}/corrections |
+| Match | GET /tournaments/{id}/bracket; PUT /me/tournaments/{id}/matches/{match_id}/result через tournament. Отдельный просмотр встречи и исправления запланированы |
 | Notification | GET /notifications; GET /notifications/unread-count; PUT /notifications/{id}/read |
 | Chat | POST /chats/direct; GET/POST /chats/direct/{chat_id}/messages; GET/POST /chats/teams/{team_id}/messages |
 

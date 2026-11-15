@@ -5,13 +5,20 @@ import secrets
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, Request, Security
+from fastapi import APIRouter, Depends, Header, Path, Request, Security
 from fastapi.security import APIKeyCookie
 from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError
 from sqlalchemy.engine import Engine
 
 from services.common.browser_security import configured_origins, source_is_allowed
-from services.common.service_client import IdentityContext, ServiceClient, ServiceError, error_code
+from services.common.match_result import ScoreInput, SeriesResult
+from services.common.service_client import (
+    IdentityContext,
+    RemoteErrorResponse,
+    ServiceClient,
+    ServiceError,
+    error_code,
+)
 from services.tournament_service.tournaments import (
     Tournament,
     TournamentSettings,
@@ -219,5 +226,37 @@ def create_router(engine: Engine) -> APIRouter:
             )
         with engine.begin() as connection:
             return confirm_launch(connection, tournament_id, launch_id)
+
+    @router.put(
+        "/me/tournaments/{tournament_id}/matches/{match_id}/result",
+        dependencies=[Depends(browser_write)],
+    )
+    def save_result(
+        tournament_id: UUID,
+        match_id: Annotated[str, Path(pattern=r"^(?:[UL][1-8]\.[1-9][0-9]?|GF(?:-R)?)$")],
+        command: ScoreInput,
+        player: Annotated[IdentityContext, Depends(authorised_write)],
+    ) -> SeriesResult:
+        with engine.connect() as connection:
+            current = get_tournament(connection, tournament_id, player.user_id)
+        if current.status != "in_progress":
+            raise ServiceError(409, "tournament_not_started", "Сначала запусти турнир.")
+        payload = {**command.model_dump(mode="json"), "recorded_by": str(player.user_id)}
+        status, body = match_service.request(
+            f"/internal/v1/tournaments/{tournament_id}/matches/{match_id}/result",
+            data=json.dumps(payload).encode(),
+            headers={"X-Service-Token": match_token, "Content-Type": "application/json"},
+        )
+        try:
+            if status == 200:
+                return SeriesResult.model_validate_json(body)
+            if status in (404, 409, 422):
+                error = RemoteErrorResponse.model_validate_json(body)
+                raise ServiceError(status, error.code, error.message)
+        except ValidationError:
+            pass
+        raise ServiceError(
+            503, "dependency_unavailable", "Не удалось подтвердить сохранение счёта."
+        )
 
     return router
