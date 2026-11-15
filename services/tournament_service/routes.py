@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError
 from sqlalchemy.engine import Engine
 
 from services.common.browser_security import configured_origins, source_is_allowed
-from services.common.match_result import ScoreInput, SeriesResult
+from services.common.match_result import CorrectionInput, ScoreInput, SeriesResult
 from services.common.service_client import (
     IdentityContext,
     RemoteErrorResponse,
@@ -23,6 +23,7 @@ from services.tournament_service.tournaments import (
     Tournament,
     TournamentSettings,
     begin_launch,
+    complete_tournament,
     confirm_launch,
     confirm_registration_closed,
     create_draft,
@@ -35,6 +36,34 @@ from services.tournament_service.tournaments import (
 
 class EmptyCommand(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
+
+class Completion(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    launch_id: UUID
+    champion_id: UUID
+
+
+def create_completion_router(engine: Engine) -> APIRouter:
+    router = APIRouter()
+    expected = os.environ["TOURNAMENT_MATCH_TOKEN"]
+
+    @router.post(
+        "/internal/v1/tournaments/{tournament_id}/complete",
+        status_code=204,
+        include_in_schema=False,
+    )
+    def complete(
+        tournament_id: UUID,
+        command: Completion,
+        token: Annotated[str | None, Header(alias="X-Service-Token")] = None,
+    ) -> None:
+        if token is None or not secrets.compare_digest(token.encode(), expected.encode()):
+            raise ServiceError(403, "internal_forbidden", "Доступ запрещён.")
+        with engine.begin() as connection:
+            complete_tournament(connection, tournament_id, command.launch_id, command.champion_id)
+
+    return router
 
 
 def create_router(engine: Engine) -> APIRouter:
@@ -146,7 +175,7 @@ def create_router(engine: Engine) -> APIRouter:
     ) -> Tournament:
         with engine.connect() as connection:
             current = get_tournament(connection, tournament_id, player.user_id)
-        if current.status in ("registration_closed", "starting", "in_progress"):
+        if current.status in ("registration_closed", "starting", "in_progress", "completed"):
             return current
         if current.status != "registration_open":
             raise ServiceError(409, "registration_not_open", "Сначала опубликуй турнир.")
@@ -184,7 +213,7 @@ def create_router(engine: Engine) -> APIRouter:
     ) -> Tournament:
         with engine.begin() as connection:
             current = begin_launch(connection, tournament_id, player.user_id)
-        if current.status == "in_progress":
+        if current.status in ("in_progress", "completed"):
             return current
         launch_id, snapshot_id = current.launch_id, current.registration_snapshot_id
         if launch_id is None or snapshot_id is None:
@@ -237,13 +266,34 @@ def create_router(engine: Engine) -> APIRouter:
         command: ScoreInput,
         player: Annotated[IdentityContext, Depends(authorised_write)],
     ) -> SeriesResult:
+        return write_result(tournament_id, match_id, command, player, "result")
+
+    @router.post(
+        "/me/tournaments/{tournament_id}/matches/{match_id}/corrections",
+        dependencies=[Depends(browser_write)],
+    )
+    def correct_result(
+        tournament_id: UUID,
+        match_id: Annotated[str, Path(pattern=r"^(?:[UL][1-8]\.[1-9][0-9]?|GF(?:-R)?)$")],
+        command: CorrectionInput,
+        player: Annotated[IdentityContext, Depends(authorised_write)],
+    ) -> SeriesResult:
+        return write_result(tournament_id, match_id, command, player, "corrections")
+
+    def write_result(
+        tournament_id: UUID,
+        match_id: str,
+        command: ScoreInput,
+        player: IdentityContext,
+        action: str,
+    ) -> SeriesResult:
         with engine.connect() as connection:
             current = get_tournament(connection, tournament_id, player.user_id)
-        if current.status != "in_progress":
+        if current.status not in ("in_progress", "completed"):
             raise ServiceError(409, "tournament_not_started", "Сначала запусти турнир.")
         payload = {**command.model_dump(mode="json"), "recorded_by": str(player.user_id)}
         status, body = match_service.request(
-            f"/internal/v1/tournaments/{tournament_id}/matches/{match_id}/result",
+            f"/internal/v1/tournaments/{tournament_id}/matches/{match_id}/{action}",
             data=json.dumps(payload).encode(),
             headers={"X-Service-Token": match_token, "Content-Type": "application/json"},
         )

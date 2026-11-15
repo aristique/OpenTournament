@@ -24,6 +24,25 @@ series_results = Table(
     Column("recorded_by", Uuid, nullable=False),
     Column("recorded_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
     Column("version", Integer, nullable=False),
+    Column("reason", String(500)),
+)
+result_history = Table(
+    "result_history",
+    metadata,
+    Column("tournament_id", Uuid, ForeignKey("brackets.tournament_id"), primary_key=True),
+    Column("match_id", String(12), primary_key=True),
+    Column("version", Integer, primary_key=True),
+    Column("recorded_by", Uuid, nullable=False),
+    Column("result", JSONB, nullable=False),
+)
+completion_outbox = Table(
+    "completion_outbox",
+    metadata,
+    Column("tournament_id", Uuid, ForeignKey("brackets.tournament_id"), primary_key=True),
+    Column("launch_id", Uuid, nullable=False),
+    Column("champion_id", Uuid, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    Column("delivered_at", DateTime(timezone=True)),
 )
 
 

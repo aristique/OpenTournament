@@ -49,9 +49,12 @@ class TournamentSettings(BaseModel):
 class Tournament(TournamentSettings):
     id: UUID
     owner_id: UUID
-    status: Literal["draft", "registration_open", "registration_closed", "starting", "in_progress"]
+    status: Literal[
+        "draft", "registration_open", "registration_closed", "starting", "in_progress", "completed"
+    ]
     registration_snapshot_id: UUID | None = Field(default=None, exclude=True)
     launch_id: UUID | None = Field(default=None, exclude=True)
+    champion_id: UUID | None = Field(default=None, exclude=True)
 
 
 def require_game(connection: Connection, code: str) -> None:
@@ -161,7 +164,7 @@ def confirm_registration_closed(
 
 def begin_launch(connection: Connection, tournament_id: UUID, owner_id: UUID) -> Tournament:
     current = get_tournament(connection, tournament_id, owner_id, lock=True)
-    if current.status in ("starting", "in_progress"):
+    if current.status in ("starting", "in_progress", "completed"):
         return current
     if current.status != "registration_closed":
         raise ServiceError(409, "registration_not_closed", "Сначала закрой приём заявок.")
@@ -179,6 +182,11 @@ def begin_launch(connection: Connection, tournament_id: UUID, owner_id: UUID) ->
 
 
 def confirm_launch(connection: Connection, tournament_id: UUID, launch_id: UUID) -> Tournament:
+    current = get_tournament(connection, tournament_id, lock=True)
+    if current.launch_id != launch_id:
+        raise ServiceError(409, "launch_changed", "Состояние запуска изменилось.")
+    if current.status in ("in_progress", "completed"):
+        return current
     row = (
         connection.execute(
             update(tournaments)
@@ -192,3 +200,22 @@ def confirm_launch(connection: Connection, tournament_id: UUID, launch_id: UUID)
     if row is None:
         raise ServiceError(409, "launch_changed", "Состояние запуска изменилось.")
     return Tournament.model_validate(row)
+
+
+def complete_tournament(
+    connection: Connection, tournament_id: UUID, launch_id: UUID, champion_id: UUID
+) -> None:
+    current = get_tournament(connection, tournament_id, lock=True)
+    if (
+        current.launch_id == launch_id
+        and current.status == "completed"
+        and current.champion_id == champion_id
+    ):
+        return
+    if current.launch_id != launch_id or current.status != "in_progress":
+        raise ServiceError(409, "completion_conflict", "Завершение не соответствует турниру.")
+    connection.execute(
+        update(tournaments)
+        .where(tournaments.c.id == tournament_id)
+        .values(status="completed", champion_id=champion_id)
+    )

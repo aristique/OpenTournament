@@ -7,6 +7,7 @@ export function setupScore({ getSession, onSaved }) {
   const form = $("score-form");
   const left = $("score-left");
   const right = $("score-right");
+  const reason = $("score-reason");
   const submit = $("score-submit");
   let active = null;
 
@@ -17,7 +18,11 @@ export function setupScore({ getSession, onSaved }) {
     const required = Math.floor(active.match.best_of / 2) + 1;
     const valid = [a, b].every((value) => Number.isInteger(value) && value >= 0)
       && Math.max(a, b) === required && Math.min(a, b) < required;
-    submit.disabled = !valid || form.dataset.pending === "true";
+    const previous = active.match.result;
+    const correctionReady = !previous || (reason.value.trim() && (
+      a !== previous.left_score || b !== previous.right_score
+    ));
+    submit.disabled = !valid || !correctionReady || form.dataset.pending === "true";
     $("score-preview").textContent = "";
     if (!valid) return false;
     const { match, bracket, teams } = active;
@@ -30,7 +35,7 @@ export function setupScore({ getSession, onSaved }) {
       : next.length ? `Следующая встреча — ${next.map(({ id }) => id).join(", ")}.`
         : "Этот результат определит чемпиона.";
     $("score-preview").textContent = `Победитель — ${teams.get(winner)}. ${advance}${drop ? ` Проигравший перейдёт в ${drop.id}.` : ""}`;
-    return true;
+    return Boolean(correctionReady);
   }
 
   function open(tournament, bracket, match, teams) {
@@ -38,11 +43,18 @@ export function setupScore({ getSession, onSaved }) {
     active = { tournament, bracket, match, teams };
     form.reset();
     $("score-error").textContent = "";
-    $("score-title").textContent = `Счёт встречи ${match.id}`;
+    $("score-title").textContent = match.result
+      ? `Исправить счёт ${match.id}` : `Счёт встречи ${match.id}`;
     $("score-format").textContent = `BO${match.best_of} · до ${Math.floor(match.best_of / 2) + 1} побед`;
     $("score-left-team").textContent = teams.get(match.slots[0].team_id);
     $("score-right-team").textContent = teams.get(match.slots[1].team_id);
     left.max = right.max = Math.floor(match.best_of / 2) + 1;
+    $("score-reason-field").hidden = !match.result;
+    reason.required = Boolean(match.result);
+    if (match.result) {
+      left.value = match.result.left_score;
+      right.value = match.result.right_score;
+    }
     preview();
     dialog.showModal();
     left.focus();
@@ -55,14 +67,19 @@ export function setupScore({ getSession, onSaved }) {
     const context = active;
     if (!context || !session || form.dataset.pending === "true" || !preview()) return;
     const { match, tournament } = context;
-    const body = { left_score: left.valueAsNumber, right_score: right.valueAsNumber, expected_version: 0 };
+    const editing = Boolean(match.result);
+    const body = {
+      left_score: left.valueAsNumber, right_score: right.valueAsNumber,
+      expected_version: match.result?.version ?? 0,
+      ...(editing ? { reason: reason.value.trim() } : {}),
+    };
     form.dataset.pending = "true";
     $("score-error").textContent = "";
-    submit.disabled = left.disabled = right.disabled = true;
+    submit.disabled = left.disabled = right.disabled = reason.disabled = true;
     dialog.querySelector("[data-close]").disabled = true;
     try {
-      await request(`/api/v1/me/tournaments/${tournament.id}/matches/${match.id}/result`, {
-        method: "PUT", body, csrf: session.csrf_token,
+      await request(`/api/v1/me/tournaments/${tournament.id}/matches/${match.id}/${editing ? "corrections" : "result"}`, {
+        method: editing ? "POST" : "PUT", body, csrf: session.csrf_token,
       });
       if (active === context) {
         dialog.close();
@@ -72,7 +89,7 @@ export function setupScore({ getSession, onSaved }) {
       if (active === context) $("score-error").textContent = error.message;
     } finally {
       delete form.dataset.pending;
-      left.disabled = right.disabled = false;
+      left.disabled = right.disabled = reason.disabled = false;
       dialog.querySelector("[data-close]").disabled = false;
       preview();
     }

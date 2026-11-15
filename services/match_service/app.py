@@ -1,3 +1,5 @@
+import asyncio
+import logging
 import os
 import re
 import secrets
@@ -10,12 +12,26 @@ from fastapi import Depends, FastAPI, Header, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import create_engine, select
 from sqlalchemy.exc import SQLAlchemyError
+from starlette.concurrency import run_in_threadpool
 
 from services.common.match_result import SeriesResult
-from services.common.service_client import ServiceError
-from services.match_service.database import brackets, database_url, series_results
+from services.common.service_client import ServiceClient, ServiceError
+from services.match_service.completion import deliver_completions
+from services.match_service.database import (
+    brackets,
+    completion_outbox,
+    database_url,
+    result_history,
+    series_results,
+)
 from services.match_service.fixtures import BracketView, CreateBracket, ensure_bracket
-from services.match_service.results import RecordScore, record_score, visible_bracket
+from services.match_service.results import (
+    CorrectScore,
+    RecordScore,
+    correct_score,
+    record_score,
+    visible_bracket,
+)
 
 
 def create_app() -> FastAPI:
@@ -28,12 +44,31 @@ def create_app() -> FastAPI:
     token = os.environ["TOURNAMENT_MATCH_TOKEN"]
     if re.fullmatch(r"[a-f0-9]{64}", token) is None:
         raise RuntimeError("TOURNAMENT_MATCH_TOKEN must be a 64-character hex secret")
+    tournament = ServiceClient("TOURNAMENT_URL")
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        stop = asyncio.Event()
+
+        async def send_pending() -> None:
+            while not stop.is_set():
+                try:
+                    await run_in_threadpool(deliver_completions, engine, tournament, token)
+                except SQLAlchemyError:
+                    logging.getLogger(__name__).warning(
+                        "Completion delivery is temporarily unavailable."
+                    )
+                try:
+                    await asyncio.wait_for(stop.wait(), timeout=2)
+                except TimeoutError:
+                    pass
+
+        worker = asyncio.create_task(send_pending())
         try:
             yield
         finally:
+            stop.set()
+            await worker
             engine.dispose()
 
     app = FastAPI(title="OpenTournament: match service", version="0.13.0", lifespan=lifespan)
@@ -71,6 +106,8 @@ def create_app() -> FastAPI:
         with engine.connect() as connection:
             connection.execute(select(brackets).limit(0))
             connection.execute(select(series_results).limit(0))
+            connection.execute(select(result_history).limit(0))
+            connection.execute(select(completion_outbox).limit(0))
         return {"status": "ready", "service": "match-service"}
 
     @app.post(
@@ -85,6 +122,7 @@ def create_app() -> FastAPI:
     @app.get("/api/v1/tournaments/{tournament_id}/bracket")
     def bracket(tournament_id: UUID) -> BracketView:
         with engine.connect() as connection:
+            connection.execution_options(isolation_level="REPEATABLE READ")
             return visible_bracket(connection, tournament_id)
 
     @app.post(
@@ -95,5 +133,14 @@ def create_app() -> FastAPI:
     def save_result(tournament_id: UUID, match_id: str, command: RecordScore) -> SeriesResult:
         with engine.begin() as connection:
             return record_score(connection, tournament_id, match_id, command)
+
+    @app.post(
+        "/internal/v1/tournaments/{tournament_id}/matches/{match_id}/corrections",
+        include_in_schema=False,
+        dependencies=[Depends(require_tournament)],
+    )
+    def correct_result(tournament_id: UUID, match_id: str, command: CorrectScore) -> SeriesResult:
+        with engine.begin() as connection:
+            return correct_score(connection, tournament_id, match_id, command)
 
     return app

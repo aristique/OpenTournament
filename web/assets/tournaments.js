@@ -17,6 +17,7 @@ function localDateInput(instant) {
 
 function tournamentStatus(tournament) {
   if (tournament.status === "draft") return "Черновик";
+  if (tournament.status === "completed") return "Турнир завершён";
   if (tournament.status === "starting") return "Запуск турнира";
   if (tournament.status === "in_progress") return "Турнир идёт";
   if (tournament.status === "registration_closed") return "Приём заявок закрыт";
@@ -118,9 +119,10 @@ export function setupTournaments({ getSession, getGames, go, signIn, gameLabels 
     start.disabled = false;
     start.textContent = tournament.status === "starting" ? "Повторить запуск" : "Запустить турнир";
     $("start-tournament-message").textContent = "";
-    $("tournament-bracket-view").hidden = tournament.status !== "in_progress";
+    const hasBracket = ["in_progress", "completed"].includes(tournament.status);
+    $("tournament-bracket-view").hidden = !hasBracket;
     $("bracket-content").replaceChildren();
-    if (tournament.status === "in_progress") loadBracket(tournament);
+    if (hasBracket) loadBracket(tournament);
     entries.show(tournament);
   }
 

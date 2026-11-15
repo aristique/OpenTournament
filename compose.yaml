@@ -309,6 +309,7 @@ services:
     environment:
       <<: *match-database-environment
       TOURNAMENT_MATCH_TOKEN: ${TOURNAMENT_MATCH_TOKEN:?Run python scripts/setup_local_env.py first}
+      TOURNAMENT_URL: ${TOURNAMENT_URL:-http://tournament:8000}
     command: ["python", "-m", "uvicorn", "services.match_service.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--no-proxy-headers"]
     ports:
       - "127.0.0.1:${MATCH_PORT:-8006}:8000"

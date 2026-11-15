@@ -1,16 +1,26 @@
+from collections.abc import Collection
 from uuid import UUID
 
-from sqlalchemy import insert, select
+from sqlalchemy import func, insert, select, update
 from sqlalchemy.engine import Connection
 
-from services.common.match_result import ScoreInput, SeriesResult
+from services.common.match_result import CorrectionInput, ScoreInput, SeriesResult
 from services.common.service_client import ServiceError
 from services.match_service.bracket import Bracket, FromMatch, Match, Seed, Source
-from services.match_service.database import series_results
+from services.match_service.database import (
+    brackets,
+    completion_outbox,
+    result_history,
+    series_results,
+)
 from services.match_service.fixtures import BracketView, Slot, read_bracket
 
 
 class RecordScore(ScoreInput):
+    recorded_by: UUID
+
+
+class CorrectScore(CorrectionInput):
     recorded_by: UUID
 
 
@@ -46,6 +56,34 @@ def saved_results(connection: Connection, tournament_id: UUID) -> dict[str, Seri
     return {row["match_id"]: SeriesResult.model_validate(row) for row in rows}
 
 
+def blocked_corrections(graph: Bracket, played: Collection[str]) -> set[str]:
+    parents: set[str] = set()
+    pending = list(played)
+    while pending:
+        for source in graph.match(pending.pop()).sources:
+            if isinstance(source, FromMatch) and source.match_id not in parents:
+                parents.add(source.match_id)
+                pending.append(source.match_id)
+    return parents
+
+
+def report_champion(
+    connection: Connection, tournament_id: UUID, graph: Bracket, winners: dict[str, UUID]
+) -> None:
+    champion = graph.champion(winners)
+    if champion is not None:
+        launch_id = connection.execute(
+            select(brackets.c.launch_id).where(brackets.c.tournament_id == tournament_id)
+        ).scalar_one()
+        connection.execute(
+            insert(completion_outbox).values(
+                tournament_id=tournament_id,
+                launch_id=launch_id,
+                champion_id=champion,
+            )
+        )
+
+
 def visible_bracket(connection: Connection, tournament_id: UUID) -> BracketView:
     drawn = read_bracket(connection, tournament_id)
     results = saved_results(connection, tournament_id)
@@ -53,38 +91,35 @@ def visible_bracket(connection: Connection, tournament_id: UUID) -> BracketView:
         return drawn
     graph = restore_graph(drawn)
     winners = {match_id: result.winner_id for match_id, result in results.items()}
+    drawn.champion_id = graph.champion(winners)
+    blocked = blocked_corrections(graph, results.keys())
+    history: dict[str, list[SeriesResult]] = {}
+    for row in connection.execute(
+        select(result_history.c.match_id, result_history.c.result)
+        .where(result_history.c.tournament_id == tournament_id)
+        .order_by(result_history.c.version.desc())
+    ):
+        history.setdefault(row.match_id, []).append(SeriesResult.model_validate(row.result))
     for fixture in drawn.matches:
         fixture.status = graph.status(fixture.id, winners)
         fixture.result = results.get(fixture.id)
+        fixture.history = history.get(fixture.id, [])
+        fixture.can_correct = (
+            fixture.result is not None and drawn.champion_id is None and fixture.id not in blocked
+        )
         left, right = graph.participants(fixture.id, winners)
         fixture.slots[0].team_id = left
         fixture.slots[1].team_id = right
-    drawn.champion_id = graph.champion(winners)
     return drawn
 
 
-def record_score(
-    connection: Connection, tournament_id: UUID, match_id: str, command: RecordScore
-) -> SeriesResult:
-    drawn = read_bracket(connection, tournament_id, lock=True)
-    graph = restore_graph(drawn)
+def winner_for_score(
+    graph: Bracket, match_id: str, winners: dict[str, UUID], command: ScoreInput
+) -> UUID:
     try:
         match = graph.match(match_id)
     except KeyError:
         raise ServiceError(404, "match_not_found", "Встреча не найдена.") from None
-    results = saved_results(connection, tournament_id)
-    previous = results.get(match_id)
-    if previous is not None:
-        if (previous.left_score, previous.right_score, previous.version - 1) == (
-            command.left_score,
-            command.right_score,
-            command.expected_version,
-        ):
-            return previous
-        raise ServiceError(409, "result_conflict", "Результат встречи уже сохранён.")
-    if command.expected_version != 0:
-        raise ServiceError(409, "result_conflict", "Обнови сетку перед сохранением результата.")
-    winners = {key: result.winner_id for key, result in results.items()}
     left, right = graph.participants(match_id, winners)
     if left is None or right is None:
         raise ServiceError(409, "match_not_ready", "Встреча ещё не готова к записи результата.")
@@ -95,7 +130,28 @@ def record_score(
         raise ServiceError(
             422, "invalid_series_score", f"Для BO{match.best_of} нужно {required} побед."
         )
-    winner = left if command.left_score > command.right_score else right
+    return left if command.left_score > command.right_score else right
+
+
+def record_score(
+    connection: Connection, tournament_id: UUID, match_id: str, command: RecordScore
+) -> SeriesResult:
+    graph = restore_graph(read_bracket(connection, tournament_id, lock=True))
+    results = saved_results(connection, tournament_id)
+    previous = results.get(match_id)
+    if previous is not None:
+        if (
+            previous.version == 1
+            and command.expected_version == 0
+            and (previous.left_score, previous.right_score)
+            == (command.left_score, command.right_score)
+        ):
+            return previous
+        raise ServiceError(409, "result_conflict", "Результат встречи уже сохранён.")
+    if command.expected_version != 0:
+        raise ServiceError(409, "result_conflict", "Обнови сетку перед сохранением результата.")
+    winners = {key: result.winner_id for key, result in results.items()}
+    winner = winner_for_score(graph, match_id, winners, command)
     row = (
         connection.execute(
             insert(series_results)
@@ -113,4 +169,68 @@ def record_score(
         .mappings()
         .one()
     )
+    report_champion(connection, tournament_id, graph, {**winners, match_id: winner})
+    return SeriesResult.model_validate(row)
+
+
+def correct_score(
+    connection: Connection, tournament_id: UUID, match_id: str, command: CorrectScore
+) -> SeriesResult:
+    graph = restore_graph(read_bracket(connection, tournament_id, lock=True))
+    results = saved_results(connection, tournament_id)
+    previous = results.get(match_id)
+    if previous is None:
+        raise ServiceError(404, "result_not_found", "Результат встречи не найден.")
+    same_score = (previous.left_score, previous.right_score) == (
+        command.left_score,
+        command.right_score,
+    )
+    if (
+        same_score
+        and previous.version == command.expected_version + 1
+        and previous.reason == command.reason
+    ):
+        return previous
+    if previous.version != command.expected_version:
+        raise ServiceError(409, "result_conflict", "Счёт уже изменился. Обнови сетку.")
+    winners = {key: result.winner_id for key, result in results.items()}
+    if graph.champion(winners) is not None:
+        raise ServiceError(409, "tournament_completed", "Турнир завершён. Счёт зафиксирован.")
+    if match_id in blocked_corrections(graph, results.keys()):
+        raise ServiceError(409, "dependent_match_played", "Одна из следующих встреч уже сыграна.")
+    if same_score:
+        raise ServiceError(422, "score_unchanged", "Укажи исправленный счёт.")
+    winner = winner_for_score(graph, match_id, winners, command)
+    scope = (series_results.c.tournament_id == tournament_id) & (
+        series_results.c.match_id == match_id
+    )
+    recorded_by = connection.execute(select(series_results.c.recorded_by).where(scope)).scalar_one()
+    connection.execute(
+        insert(result_history).values(
+            tournament_id=tournament_id,
+            match_id=match_id,
+            version=previous.version,
+            result=previous.model_dump(mode="json"),
+            recorded_by=recorded_by,
+        )
+    )
+    row = (
+        connection.execute(
+            update(series_results)
+            .where(scope)
+            .values(
+                left_score=command.left_score,
+                right_score=command.right_score,
+                winner_id=winner,
+                recorded_by=command.recorded_by,
+                recorded_at=func.now(),
+                version=previous.version + 1,
+                reason=command.reason,
+            )
+            .returning(series_results)
+        )
+        .mappings()
+        .one()
+    )
+    report_champion(connection, tournament_id, graph, {**winners, match_id: winner})
     return SeriesResult.model_validate(row)

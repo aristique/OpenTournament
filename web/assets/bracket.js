@@ -34,11 +34,24 @@ function fixtureCard(match, teams, editScore) {
     slots.append(row);
   }
   card.append(header, slots);
+  if (match.history?.length) {
+    const history = element("details", "score-history");
+    history.append(element("summary", "small", "История счёта"));
+    const revisions = element("ul", "bracket-slots");
+    for (const result of [match.result, ...match.history]) {
+      const line = element("li", "small", `${result.left_score}:${result.right_score}`);
+      if (result.reason) line.append(element("p", "muted small", result.reason));
+      revisions.append(line);
+    }
+    history.append(revisions);
+    card.append(history);
+  }
   if (match.stage === "reset" && match.status === "waiting") {
     card.append(element("p", "muted small", "Если первый гранд-финал выиграет команда из нижней сетки."));
   }
-  if (editScore && match.status === "ready") {
-    const button = element("button", "button button-outline button-small score-action", "Внести счёт");
+  if (editScore && (match.status === "ready" || match.can_correct)) {
+    const button = element("button", "button button-outline button-small score-action",
+      match.can_correct ? "Исправить счёт" : "Внести счёт");
     button.type = "button";
     button.addEventListener("click", () => editScore(match, teams));
     card.append(button);

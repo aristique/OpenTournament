@@ -235,6 +235,10 @@
       <div class="field"><label id="score-left-team" for="score-left"></label><input id="score-left" type="number" min="0" step="1" inputmode="numeric" required></div>
       <div class="field"><label id="score-right-team" for="score-right"></label><input id="score-right" type="number" min="0" step="1" inputmode="numeric" required></div>
     </div>
+    <div id="score-reason-field" class="field" hidden>
+      <label for="score-reason">Причина исправления</label>
+      <textarea id="score-reason" maxlength="500" rows="2"></textarea>
+    </div>
     <p id="score-preview" class="small" aria-live="polite"></p>
     <p id="score-error" class="small" role="alert"></p>
     <button id="score-submit" type="submit" class="button button-primary button-full">Сохранить счёт</button>

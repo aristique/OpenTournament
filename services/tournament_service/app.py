@@ -13,7 +13,7 @@ from starlette.middleware.base import RequestResponseEndpoint
 
 from services.common.service_client import ServiceError
 from services.tournament_service.database import database_url, games, tournaments
-from services.tournament_service.routes import create_router
+from services.tournament_service.routes import create_completion_router, create_router
 from services.tournament_service.tournaments import TournamentSettings
 
 
@@ -46,6 +46,7 @@ def create_app() -> FastAPI:
 
     app = FastAPI(title="OpenTournament: tournament service", version="0.8.0", lifespan=lifespan)
     app.include_router(create_router(engine))
+    app.include_router(create_completion_router(engine))
 
     @app.middleware("http")
     async def private_responses(request: Request, call_next: RequestResponseEndpoint) -> Response:

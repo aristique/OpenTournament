@@ -1998,7 +1998,7 @@ input[aria-invalid=true] {
   grid-template-columns:repeat(2,minmax(0,1fr));
   gap:0 12px
 }
-#tournament-form select,#tournament-form textarea,#entry-team,.entry-reason textarea {
+#tournament-form select,#tournament-form textarea,#entry-team,.entry-reason textarea,#score-reason {
   width:100%;
   color:#eef2fc;
   background:#101724;
@@ -2011,11 +2011,11 @@ input[aria-invalid=true] {
 #tournament-form select,#entry-team {
   min-height:44px
 }
-#tournament-form textarea,.entry-reason textarea {
+#tournament-form textarea,.entry-reason textarea,#score-reason {
   resize:vertical
 }
 #tournament-form select:focus-visible,#tournament-form textarea:focus-visible,
-#entry-team:focus-visible,.entry-reason textarea:focus-visible {
+#entry-team:focus-visible,.entry-reason textarea:focus-visible,#score-reason:focus-visible {
   outline:2px solid #b9c0ff;
   outline-offset:3px
 }
@@ -2360,6 +2360,14 @@ input[aria-invalid=true] {
 }
 .score-action {
   margin-top:5px
+}
+.score-history {
+  margin:3px 0 6px;
+  overflow-wrap:anywhere
+}
+.score-history summary {
+  cursor:pointer;
+  color:var(--muted)
 }
 .score-inputs {
   display:grid;

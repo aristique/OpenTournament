@@ -67,6 +67,8 @@ class Fixture(BaseModel):
     status: MatchStatus
     slots: tuple[Slot, Slot]
     result: SeriesResult | None = None
+    history: list[SeriesResult] = Field(default_factory=list)
+    can_correct: bool = False
 
 
 class BracketView(BaseModel):
