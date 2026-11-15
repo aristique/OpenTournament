@@ -1799,10 +1799,10 @@ input[aria-invalid=true] {
 }
 #friend-form {
   align-items:flex-end;
-  margin:12px 0
+  margin-top:12px
 }
 #friend-form .field {
-  flex:1 1 185px;
+  flex:1 1 230px;
   margin:0
 }
 #invite-form {
@@ -2097,12 +2097,55 @@ input[aria-invalid=true] {
     display:none
   }
 }
-#friends-panel h3 {
-  margin:16px 0 5px;
-  font-size:13px
+#friends-page .page-heading {
+  margin-bottom:20px
 }
 #friends-panel {
-  max-width:640px
+  display:grid;
+  gap:22px
+}
+#friends-panel h2 {
+  font-size:16px
+}
+.friends-add {
+  padding:14px 18px;
+  border:1px solid var(--border);
+  border-radius:10px;
+  background:var(--panel)
+}
+.friends-add .invitation-heading {
+  gap:4px 12px;
+  overflow-wrap:anywhere
+}
+#friends-message:not(:empty) {
+  margin-top:8px
+}
+#friends-empty {
+  margin-top:8px
+}
+#friend-list:not(:empty) {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));
+  gap:10px;
+  margin-top:10px
+}
+#friend-list .invitation-row {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto;
+  gap:8px 12px;
+  margin:0;
+  padding:10px 12px;
+  border:1px solid var(--border);
+  border-radius:8px;
+  background:var(--panel)
+}
+@media(max-width:480px) {
+  .friends-add {
+    padding:12px 14px
+  }
+  #friend-form .field {
+    flex-basis:100%
+  }
 }
 #friends-guest .button {
   margin-top:12px

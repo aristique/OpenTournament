@@ -60,24 +60,25 @@
     <section id="friends-page" hidden>
       <div class="page-heading"><h1>Друзья<span class="title-dot">.</span></h1></div>
       <div id="friends-guest" class="state-panel" hidden><h2>Войди, чтобы добавить друзей</h2><button type="button" class="button button-primary" data-auth="login">Войти</button></div>
-      <section id="friends-panel" class="invitation-panel" aria-labelledby="friends-title" hidden>
-        <div class="invitation-heading"><h2 id="friends-title">Добавить игрока</h2><button id="friends-refresh" type="button" class="button button-outline button-small">Обновить</button></div>
-        <p class="muted small">Твой никнейм: <strong id="own-nickname"></strong></p>
-        <form id="friend-form" method="post">
-          <div class="field"><label for="friend-nickname">Никнейм игрока</label><input id="friend-nickname" name="nickname" required maxlength="64" autocapitalize="none" spellcheck="false" placeholder="night_shift" aria-describedby="friends-message"></div>
-          <button type="submit" class="button button-primary">Добавить в друзья</button>
-        </form>
-        <p id="friends-message" class="muted small" role="status"></p>
+      <div id="friends-panel" hidden>
+        <section class="friends-add" aria-labelledby="friends-title">
+          <div class="invitation-heading"><h2 id="friends-title">Добавить игрока</h2><p class="muted small">Твой никнейм: <strong id="own-nickname"></strong></p></div>
+          <form id="friend-form" method="post">
+            <div class="field"><label for="friend-nickname">Никнейм игрока</label><input id="friend-nickname" name="nickname" required maxlength="64" autocapitalize="none" spellcheck="false" placeholder="night_shift" aria-describedby="friends-message"></div>
+            <button type="submit" class="button button-primary">Добавить в друзья</button>
+          </form>
+          <p id="friends-message" class="muted small" role="status"></p>
+        </section>
         <section id="friend-requests" aria-labelledby="friend-requests-title" hidden>
-          <h3 id="friend-requests-title">Запросы в друзья</h3>
+          <h2 id="friend-requests-title">Запросы в друзья</h2>
           <ul id="friend-request-list" class="invitation-list"></ul>
         </section>
-        <section aria-labelledby="friend-list-title">
-          <h3 id="friend-list-title">Список друзей</h3>
+        <section class="friends-list" aria-labelledby="friend-list-title">
+          <div class="invitation-heading"><h2 id="friend-list-title">Список друзей</h2><button id="friends-refresh" type="button" class="button button-outline button-small">Обновить</button></div>
           <p id="friends-empty" class="muted small" hidden>Друзей пока нет.</p>
           <ul id="friend-list" class="invitation-list"></ul>
         </section>
-      </section>
+      </div>
     </section>
     <section id="games-page" hidden><div class="page-heading"><div><div class="eyebrow">OPEN TOURNAMENT / ИГРЫ</div><h1>Твоя дисциплина<span class="title-dot">.</span></h1><p class="page-subtitle">Три игры. Для каждой — свой состав из пяти игроков.</p></div></div><div id="games-page-loading" class="catalogue-loading" role="status">Загружаем игры…</div><div id="all-games" class="games-grid games-grid-large"></div><div id="games-page-error" class="state-panel" role="alert" hidden><h2>Игры пока недоступны</h2><button class="button button-outline" data-reload-games>Попробовать ещё раз</button></div></section>
     <section id="team-page" hidden><a class="back-link" href="/" data-route><svg class="icon"><use href="/assets/icons.svg#back"></use></svg>К моим командам</a><div id="card-loading" class="state-panel" role="status"><span class="loading-bar"></span><h2>Открываем команду</h2></div><div id="card-error" class="state-panel" role="alert" hidden><h2 id="card-error-title">Не удалось открыть команду</h2><p id="card-error-text"></p><button id="card-retry" class="button button-outline">Повторить</button></div><div id="card-content" hidden><div class="team-banner" id="team-banner"><span id="card-game" class="game-tag"></span><div class="team-banner-bottom"><div class="team-emblem" id="card-emblem" aria-hidden="true"></div><div><div class="eyebrow">КОМАНДА</div><h1 id="card-name"></h1></div></div></div><div class="roster-heading"><div><h2>Основной состав</h2><p id="roster-count" class="muted"></p></div><div class="actions"><button id="team-chat" type="button" class="button button-outline button-small" hidden>Чат команды</button><span id="captain-badge" class="captain-badge" hidden><svg class="icon"><use href="/assets/icons.svg#crown"></use></svg>Ты — капитан</span></div></div><div id="roster" class="roster-grid"></div><section id="sent-invitations" class="invitation-panel" aria-labelledby="sent-title" hidden>
