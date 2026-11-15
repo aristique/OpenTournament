@@ -18,6 +18,7 @@
   <nav class="main-nav" aria-label="Главное меню">
     <a href="/" data-route data-nav="teams"><svg class="icon"><use href="/assets/icons.svg#users"></use></svg>Мои команды<span class="nav-dot"></span></a>
     <a href="/games" data-route data-nav="games"><svg class="icon"><use href="/assets/icons.svg#grid"></use></svg>Игры</a>
+    <a href="/tournaments" data-route data-nav="tournaments"><svg class="icon"><use href="/assets/icons.svg#trophy"></use></svg>Турниры</a>
   </nav>
   <div class="sidebar-divider"></div><div class="nav-label">Дисциплины</div>
   <div class="sidebar-games"><a href="/games" data-route><span class="game-mini" data-game="cs2"><img src="/assets/games/cs2-logo.png" width="18" height="18" alt=""></span>Counter-Strike 2</a><a href="/games" data-route><span class="game-mini" data-game="dota2"><img src="/assets/games/dota2-logo.png" width="18" height="18" alt=""></span>Dota 2</a><a href="/games" data-route><span class="game-mini" data-game="valorant"><img src="/assets/games/valorant-logo.svg" width="18" height="18" alt=""></span>VALORANT</a></div>
@@ -87,6 +88,51 @@
         <ul id="sent-list" class="invitation-list"></ul>
       </details>
     </section></div></section>
+    <section id="tournaments-page" hidden>
+      <div class="page-heading"><div><h1>Турниры<span class="title-dot">.</span></h1></div><button type="button" id="new-tournament" class="button button-primary">Создать турнир</button></div>
+      <section id="my-tournaments" class="tournament-section" aria-labelledby="my-tournaments-title" hidden>
+        <h2 id="my-tournaments-title">Мои черновики</h2>
+        <p id="my-tournaments-message" class="muted" role="status"></p>
+        <div id="my-tournament-list" class="tournament-grid"></div>
+      </section>
+      <section class="tournament-section" aria-labelledby="public-tournaments-title">
+        <h2 id="public-tournaments-title">Опубликованные</h2>
+        <p id="tournaments-message" class="muted" role="status"></p>
+        <div id="tournament-list" class="tournament-grid"></div>
+      </section>
+    </section>
+    <section id="tournament-page" hidden>
+      <a class="back-link" href="/tournaments" data-route>← К турнирам</a>
+      <p id="tournament-message" class="muted" role="status"></p>
+      <div id="tournament-content" hidden>
+        <div class="page-heading"><div><span id="tournament-status" class="tournament-status"></span><h1 id="tournament-name"></h1></div></div>
+        <p id="tournament-description" class="tournament-description"></p>
+        <dl id="tournament-settings" class="tournament-settings"></dl>
+        <div id="tournament-controls" class="tournament-controls" hidden>
+          <button type="button" id="edit-tournament" class="button button-outline">Редактировать</button>
+          <button type="button" id="publish-tournament" class="button button-primary">Опубликовать</button>
+        </div>
+      </div>
+    </section>
+    <section id="tournament-editor" class="tournament-editor" aria-labelledby="tournament-editor-title" hidden>
+      <h2 id="tournament-editor-title">Новый турнир</h2>
+      <form id="tournament-form" method="post">
+        <div class="field"><label for="tournament-form-name">Название</label><input id="tournament-form-name" name="name" required minlength="2" maxlength="100"></div>
+        <div class="field"><label for="tournament-form-description">Описание</label><textarea id="tournament-form-description" name="description" maxlength="2000" rows="3"></textarea></div>
+        <div class="tournament-form-grid">
+          <div class="field"><label for="tournament-game">Игра</label><select id="tournament-game" name="game_code" required></select></div>
+          <div class="field"><label for="tournament-capacity">Число команд</label><select id="tournament-capacity" name="team_capacity"><option>4</option><option selected>8</option><option>16</option><option>32</option></select></div>
+          <div class="field"><label for="tournament-bracket">Формат сетки</label><select id="tournament-bracket" name="bracket_format"><option value="single_elimination">Выбывание после поражения</option><option value="double_elimination">Верхняя и нижняя сетки</option></select></div>
+          <div class="field"><label for="tournament-series">Обычные встречи</label><select id="tournament-series" name="match_best_of"><option value="1">BO1</option><option value="3" selected>BO3</option><option value="5">BO5</option></select></div>
+          <div class="field"><label for="tournament-final">Финал</label><select id="tournament-final" name="final_best_of"><option value="1">BO1</option><option value="3" selected>BO3</option><option value="5">BO5</option></select></div>
+          <div class="field"><label for="tournament-deadline">Регистрация до</label><input id="tournament-deadline" name="registration_deadline" type="datetime-local" required></div>
+          <div class="field"><label for="tournament-start">Начало турнира</label><input id="tournament-start" name="starts_at" type="datetime-local" required></div>
+        </div>
+        <p id="tournament-time-zone" class="muted small"></p>
+        <p id="tournament-form-message" class="form-message" role="status" hidden></p>
+        <div class="tournament-controls"><button type="submit" class="button button-primary">Сохранить черновик</button><button type="button" id="cancel-tournament-edit" class="button button-outline">Отмена</button></div>
+      </form>
+    </section>
     <footer class="page-footer"><span>OPEN<span class="brand-light">TOURNAMENT</span></span><span>Командная игра начинается с тебя.</span></footer>
   </main>
 </div>

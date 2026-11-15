@@ -13,6 +13,8 @@ def main() -> None:
         "WEB_ALLOWED_ORIGIN": "http://127.0.0.1:8080",
         "TEAM_ALLOWED_ORIGIN": "http://127.0.0.1:8003",
         "TEAM_IDENTITY_TOKEN": token_hex(32),
+        "TOURNAMENT_ALLOWED_ORIGIN": "http://127.0.0.1:8001",
+        "TOURNAMENT_IDENTITY_TOKEN": token_hex(32),
         "TEAM_DB_PASSWORD": token_hex(32),
         "AUTH_ALLOWED_ORIGIN": "http://127.0.0.1:8002",
         "SESSION_COOKIE_SECURE": "false",

@@ -1,4 +1,5 @@
 import { ApiError, request } from "./api.js";
+import { setupTournaments } from "./tournaments.js";
 
 const $ = (id) => document.getElementById(id);
 const textLength = (value) => Array.from(value).length;
@@ -123,6 +124,7 @@ function setSession(session) {
     loadFriends();
   }
   if (state.card) renderCard(state.card);
+  if (isTournamentPath(location.pathname)) tournamentPages.render(location.pathname);
 }
 
 function renderAccount() {
@@ -180,6 +182,7 @@ async function loadGames() {
   renderFilters();
   renderTeams();
   if ($("create-dialog").open) renderGameChoices();
+  tournamentPages.updateGames();
 }
 
 async function loadTeams() {
@@ -971,6 +974,10 @@ function setupScrollHeader() {
   updateBounds();
 }
 
+function isTournamentPath(path) {
+  return path === "/tournaments" || path.startsWith("/tournaments/");
+}
+
 function renderRoute() {
   revealHeader();
   cardVersion += 1;
@@ -981,12 +988,16 @@ function renderRoute() {
   $("teams-page").hidden = path !== "/";
   $("games-page").hidden = path !== "/games";
   $("team-page").hidden = !match;
+  const activeNav = isTournamentPath(path) ? "tournaments" : (path === "/games" ? "games" : "teams");
   document.querySelectorAll("[data-nav]").forEach((link) => {
-    if ((link.dataset.nav === "games") === (path === "/games")) link.setAttribute("aria-current", "page");
+    if (link.dataset.nav === activeNav) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   });
-  $("topbar-section").textContent = match ? "Команда / Состав" : (path === "/games" ? "Каталог дисциплин" : "Командная площадка");
-  document.title = `${path === "/games" ? "Игры" : "Мои команды"} — OpenTournament`;
+  const title = { teams: "Мои команды", games: "Игры", tournaments: "Турниры" }[activeNav];
+  const section = { teams: "Командная площадка", games: "Каталог дисциплин", tournaments: "Турниры" }[activeNav];
+  $("topbar-section").textContent = match ? "Команда / Состав" : section;
+  document.title = `${title} — OpenTournament`;
+  tournamentPages.render(path);
   if (match) loadCard(match[1]);
   if (path === "/") {
     loadInbox();
@@ -1034,6 +1045,13 @@ $("password-toggle").addEventListener("click", () => {
   $("password-toggle").setAttribute("aria-pressed", String(showing));
 });
 window.addEventListener("popstate", renderRoute);
+const tournamentPages = setupTournaments({
+  getSession: () => state.session,
+  getGames: () => state.games,
+  go,
+  signIn: () => { afterLogin = false; openAuth("login"); },
+  gameLabels,
+});
 setupScrollHeader();
 renderRoute();
 renderFilters();

@@ -21,6 +21,7 @@ from starlette.middleware.base import RequestResponseEndpoint
 
 from services.common.browser_security import configured_origins, source_is_allowed
 from services.common.nickname import Nickname
+from services.common.service_client import IdentityContext, ServiceError
 from services.team_service.database import (
     SchemaNotReadyError,
     database_url,
@@ -37,7 +38,7 @@ from services.team_service.invitations import (
     send_invitation,
     team_invitations,
 )
-from services.team_service.upstream import IdentityContext, ServiceClient, TeamError
+from services.team_service.upstream import TeamServiceClient
 
 
 class CreateTeam(BaseModel):
@@ -82,8 +83,8 @@ def create_app() -> FastAPI:
         pool_pre_ping=True,
         connect_args={"connect_timeout": 2, "options": "-c statement_timeout=2000"},
     )
-    identity = ServiceClient("IDENTITY_URL")
-    catalog = ServiceClient("CATALOG_URL")
+    identity = TeamServiceClient("IDENTITY_URL")
+    catalog = TeamServiceClient("CATALOG_URL")
     service_token = os.environ["TEAM_IDENTITY_TOKEN"]
     allowed_origins = configured_origins(
         os.environ["TEAM_ALLOWED_ORIGIN"], os.environ.get("WEB_ALLOWED_ORIGIN", "")
@@ -121,11 +122,11 @@ def create_app() -> FastAPI:
     def authenticated_person(request: Request) -> IdentityContext:
         secret = request.cookies.get("opentournament_session", "")
         if re.fullmatch(r"[A-Za-z0-9_-]{43}", secret) is None:
-            raise TeamError(401, "session_invalid", "Войдите в учётную запись.")
+            raise ServiceError(401, "session_invalid", "Войдите в учётную запись.")
         return identity.session(secret, service_token)
 
-    @app.exception_handler(TeamError)
-    async def rejected(_: Request, exc: TeamError) -> JSONResponse:
+    @app.exception_handler(ServiceError)
+    async def rejected(_: Request, exc: ServiceError) -> JSONResponse:
         request_id = str(uuid4())
         if exc.status >= 500:
             logging.getLogger(__name__).warning(
@@ -219,12 +220,12 @@ def create_app() -> FastAPI:
 
     def browser_write(request: Request) -> None:
         if not source_is_allowed(request, allowed_origins):
-            raise TeamError(403, "csrf_failed", "Запрос не прошёл проверку источника.")
+            raise ServiceError(403, "csrf_failed", "Запрос не прошёл проверку источника.")
         if (
             request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
             != "application/json"
         ):
-            raise TeamError(403, "csrf_failed", "Для этого запроса требуется JSON.")
+            raise ServiceError(403, "csrf_failed", "Для этого запроса требуется JSON.")
 
     def authenticated_write(
         request: Request,
@@ -236,7 +237,7 @@ def create_app() -> FastAPI:
             or re.fullmatch(r"[A-Za-z0-9_-]{43}", csrf_token) is None
             or not secrets.compare_digest(csrf_token, person.csrf_token)
         ):
-            raise TeamError(403, "csrf_failed", "Запрос не прошёл проверку CSRF.")
+            raise ServiceError(403, "csrf_failed", "Запрос не прошёл проверку CSRF.")
         return person
 
     @app.post(
@@ -273,7 +274,9 @@ def create_app() -> FastAPI:
                 .returning(memberships.c.user_id)
             ).scalar_one_or_none()
             if added is None:
-                raise TeamError(409, "membership_conflict", "Вы уже состоите в команде этой игры.")
+                raise ServiceError(
+                    409, "membership_conflict", "Вы уже состоите в команде этой игры."
+                )
         return Team(
             id=team_id,
             name=command.name,
@@ -323,7 +326,7 @@ def create_app() -> FastAPI:
                 .one_or_none()
             )
             if row is None:
-                raise TeamError(404, "team_not_found", "Команда не найдена.")
+                raise ServiceError(404, "team_not_found", "Команда не найдена.")
             member_ids = list(
                 connection.scalars(
                     select(memberships.c.user_id)

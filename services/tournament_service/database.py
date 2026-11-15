@@ -1,6 +1,6 @@
 import os
 
-from sqlalchemy import Column, Integer, MetaData, String, Table
+from sqlalchemy import Column, DateTime, ForeignKey, Integer, MetaData, String, Table, Text, Uuid
 from sqlalchemy.engine import URL
 
 metadata = MetaData()
@@ -10,6 +10,22 @@ games = Table(
     Column("code", String(32), primary_key=True),
     Column("name", String(100), nullable=False),
     Column("team_size", Integer, nullable=False),
+)
+tournaments = Table(
+    "tournaments",
+    metadata,
+    Column("id", Uuid, primary_key=True),
+    Column("owner_id", Uuid, nullable=False, index=True),
+    Column("name", String(100), nullable=False),
+    Column("description", Text, nullable=False),
+    Column("game_code", String(32), ForeignKey("games.code"), nullable=False),
+    Column("bracket_format", String(24), nullable=False),
+    Column("team_capacity", Integer, nullable=False),
+    Column("match_best_of", Integer, nullable=False),
+    Column("final_best_of", Integer, nullable=False),
+    Column("registration_deadline", DateTime(timezone=True), nullable=False),
+    Column("starts_at", DateTime(timezone=True), nullable=False),
+    Column("status", String(24), nullable=False),
 )
 
 

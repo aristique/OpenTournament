@@ -3,13 +3,18 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from uuid import uuid4
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlalchemy import create_engine, select
 from sqlalchemy.exc import SQLAlchemyError
+from starlette.middleware.base import RequestResponseEndpoint
 
-from services.tournament_service.database import database_url, games
+from services.common.service_client import ServiceError
+from services.tournament_service.database import database_url, games, tournaments
+from services.tournament_service.routes import create_router
+from services.tournament_service.tournaments import TournamentSettings
 
 
 class Game(BaseModel):
@@ -39,7 +44,44 @@ def create_app() -> FastAPI:
         finally:
             engine.dispose()
 
-    app = FastAPI(title="OpenTournament: tournament service", version="0.2.0", lifespan=lifespan)
+    app = FastAPI(title="OpenTournament: tournament service", version="0.8.0", lifespan=lifespan)
+    app.include_router(create_router(engine))
+
+    @app.middleware("http")
+    async def private_responses(request: Request, call_next: RequestResponseEndpoint) -> Response:
+        response = await call_next(request)
+        if request.url.path.startswith("/api/v1/me/") or request.method != "GET":
+            response.headers["Cache-Control"] = "no-store"
+            response.headers["Vary"] = "Cookie"
+        return response
+
+    @app.exception_handler(ServiceError)
+    async def service_error(_: Request, exc: ServiceError) -> JSONResponse:
+        request_id = str(uuid4())
+        if exc.status >= 500:
+            logging.getLogger(__name__).warning(
+                "Dependency error; service=tournament-service; request_id=%s; code=%s",
+                request_id,
+                exc.code,
+            )
+        error = ErrorResponse(code=exc.code, message=exc.message, details={}, request_id=request_id)
+        return JSONResponse(status_code=exc.status, content=error.model_dump())
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_request(_: Request, exc: RequestValidationError) -> JSONResponse:
+        known_fields = set(TournamentSettings.model_fields) | {"tournament_id"}
+        details = {}
+        for error in exc.errors():
+            location = error["loc"]
+            field = str(location[-1]) if location and location[-1] in known_fields else "body"
+            details[field] = "Неверное значение."
+        error = ErrorResponse(
+            code="validation_error",
+            message="Проверьте настройки турнира.",
+            details=details,
+            request_id=str(uuid4()),
+        )
+        return JSONResponse(status_code=422, content=error.model_dump())
 
     @app.exception_handler(SQLAlchemyError)
     async def database_unavailable(_: Request, exc: Exception) -> JSONResponse:
@@ -65,6 +107,7 @@ def create_app() -> FastAPI:
     def ready() -> dict[str, str]:
         with engine.connect() as connection:
             connection.execute(select(games).limit(1))
+            connection.execute(select(tournaments).limit(0))
         return {"status": "ready", "service": "tournament-service"}
 
     @app.get("/api/v1/games", responses={503: {"model": ErrorResponse}})

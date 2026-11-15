@@ -6,8 +6,9 @@ from sqlalchemy import Select, func, insert, select, update
 from sqlalchemy.dialects.postgresql import insert as insert_membership
 from sqlalchemy.engine import Connection, RowMapping
 
+from services.common.service_client import ServiceError
 from services.team_service.database import invitations, memberships, teams
-from services.team_service.upstream import AccountReference, TeamError
+from services.team_service.upstream import AccountReference
 
 ROSTER_LIMIT = 5
 
@@ -30,9 +31,9 @@ def require_captain(
         query = query.with_for_update()
     team = connection.execute(query).mappings().one_or_none()
     if team is None:
-        raise TeamError(404, "team_not_found", "Команда не найдена.")
+        raise ServiceError(404, "team_not_found", "Команда не найдена.")
     if team["captain_id"] != person_id:
-        raise TeamError(403, "captain_required", "Приглашениями команды управляет капитан.")
+        raise ServiceError(403, "captain_required", "Приглашениями команды управляет капитан.")
     return team
 
 
@@ -71,7 +72,7 @@ def require_space(connection: Connection, team_id: UUID) -> None:
         select(func.count()).select_from(memberships).where(memberships.c.team_id == team_id)
     ).scalar_one()
     if count >= ROSTER_LIMIT:
-        raise TeamError(409, "team_full", "В команде уже пять игроков.")
+        raise ServiceError(409, "team_full", "В команде уже пять игроков.")
 
 
 def send_invitation(
@@ -99,7 +100,7 @@ def send_invitation(
         )
         is not None
     ):
-        raise TeamError(409, "membership_conflict", "Игрок уже состоит в команде этой игры.")
+        raise ServiceError(409, "membership_conflict", "Игрок уже состоит в команде этой игры.")
     require_space(connection, team_id)
     invitation = Invitation(
         id=uuid4(),
@@ -131,18 +132,18 @@ def decide_invitation(
     recipient_filter = (invitations.c.id == invitation_id, invitations.c.recipient_id == player_id)
     team_id = connection.scalar(select(invitations.c.team_id).where(*recipient_filter))
     if team_id is None:
-        raise TeamError(404, "invitation_not_found", "Приглашение не найдено.")
+        raise ServiceError(404, "invitation_not_found", "Приглашение не найдено.")
 
     # Serialise roster changes for this team before counting its current members.
     locked = connection.scalar(select(teams.c.id).where(teams.c.id == team_id).with_for_update())
     row = connection.execute(invitation_view().where(*recipient_filter)).mappings().one_or_none()
     if locked is None or row is None:
-        raise TeamError(404, "invitation_not_found", "Приглашение не найдено.")
+        raise ServiceError(404, "invitation_not_found", "Приглашение не найдено.")
     invitation = Invitation.model_validate(row)
     if invitation.status == status:
         return invitation
     if invitation.status != "pending":
-        raise TeamError(409, "invitation_resolved", "У этого приглашения уже есть решение.")
+        raise ServiceError(409, "invitation_resolved", "У этого приглашения уже есть решение.")
 
     if status == "accepted":
         require_space(connection, team_id)
@@ -153,7 +154,7 @@ def decide_invitation(
             .returning(memberships.c.user_id)
         )
         if added is None:
-            raise TeamError(409, "membership_conflict", "Вы уже состоите в команде этой игры.")
+            raise ServiceError(409, "membership_conflict", "Вы уже состоите в команде этой игры.")
 
     connection.execute(update(invitations).where(*recipient_filter).values(status=status))
     return invitation.model_copy(update={"status": status})

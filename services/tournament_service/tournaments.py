@@ -1,0 +1,145 @@
+from datetime import UTC, datetime
+from typing import Literal, Self
+from uuid import UUID, uuid4
+
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
+from sqlalchemy import insert, select, update
+from sqlalchemy.engine import Connection
+
+from services.common.service_client import ServiceError
+from services.tournament_service.database import games, tournaments
+
+
+class TournamentSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    name: str = Field(min_length=2, max_length=100)
+    description: str = Field(default="", max_length=2000)
+    game_code: str = Field(min_length=1, max_length=32, pattern=r"^[a-z0-9_]+$")
+    bracket_format: Literal["single_elimination", "double_elimination"]
+    team_capacity: Literal[4, 8, 16, 32]
+    match_best_of: Literal[1, 3, 5]
+    final_best_of: Literal[1, 3, 5]
+    registration_deadline: AwareDatetime
+    starts_at: AwareDatetime
+
+    @field_validator("team_capacity", "match_best_of", "final_best_of", mode="before")
+    @classmethod
+    def require_integer(cls, value: object) -> object:
+        if type(value) is not int:
+            raise ValueError("Укажите целое число.")
+        return value
+
+    @field_validator("name", "description")
+    @classmethod
+    def reject_null_character(cls, value: str) -> str:
+        if "\x00" in value:
+            raise ValueError("Недопустимый символ.")
+        return value
+
+    @model_validator(mode="after")
+    def validate_schedule(self) -> Self:
+        if self.registration_deadline >= self.starts_at:
+            raise ValueError("Срок регистрации должен быть раньше начала турнира.")
+        self.registration_deadline = self.registration_deadline.astimezone(UTC)
+        self.starts_at = self.starts_at.astimezone(UTC)
+        return self
+
+
+class Tournament(TournamentSettings):
+    id: UUID
+    owner_id: UUID
+    status: Literal["draft", "registration_open"]
+
+
+def require_game(connection: Connection, code: str) -> None:
+    if connection.scalar(select(games.c.code).where(games.c.code == code)) is None:
+        raise ServiceError(404, "game_not_found", "Игра не найдена.")
+
+
+def create_draft(
+    connection: Connection, owner_id: UUID, settings: TournamentSettings
+) -> Tournament:
+    require_game(connection, settings.game_code)
+    row = (
+        connection.execute(
+            insert(tournaments)
+            .values(id=uuid4(), owner_id=owner_id, status="draft", **settings.model_dump())
+            .returning(tournaments)
+        )
+        .mappings()
+        .one()
+    )
+    return Tournament.model_validate(row)
+
+
+def list_tournaments(connection: Connection, owner_id: UUID | None = None) -> list[Tournament]:
+    visible = (
+        tournaments.c.status == "registration_open"
+        if owner_id is None
+        else tournaments.c.owner_id == owner_id
+    )
+    rows = connection.execute(
+        select(tournaments).where(visible).order_by(tournaments.c.starts_at, tournaments.c.id)
+    ).mappings()
+    return [Tournament.model_validate(row) for row in rows]
+
+
+def get_tournament(
+    connection: Connection, tournament_id: UUID, owner_id: UUID | None = None, *, lock: bool = False
+) -> Tournament:
+    visible = (
+        tournaments.c.status == "registration_open"
+        if owner_id is None
+        else tournaments.c.owner_id == owner_id
+    )
+    query = select(tournaments).where(tournaments.c.id == tournament_id, visible)
+    if lock:
+        query = query.with_for_update()
+    row = connection.execute(query).mappings().one_or_none()
+    if row is None:
+        raise ServiceError(404, "tournament_not_found", "Турнир не найден.")
+    return Tournament.model_validate(row)
+
+
+def update_draft(
+    connection: Connection, tournament_id: UUID, owner_id: UUID, settings: TournamentSettings
+) -> Tournament:
+    current = get_tournament(connection, tournament_id, owner_id, lock=True)
+    if current.status != "draft":
+        raise ServiceError(
+            409, "tournament_published", "Настройки опубликованного турнира зафиксированы."
+        )
+    require_game(connection, settings.game_code)
+    row = (
+        connection.execute(
+            update(tournaments)
+            .where(tournaments.c.id == current.id)
+            .values(**settings.model_dump())
+            .returning(tournaments)
+        )
+        .mappings()
+        .one()
+    )
+    return Tournament.model_validate(row)
+
+
+def publish_draft(connection: Connection, tournament_id: UUID, owner_id: UUID) -> Tournament:
+    current = get_tournament(connection, tournament_id, owner_id, lock=True)
+    if current.status == "registration_open":
+        return current
+    if current.registration_deadline <= datetime.now(UTC):
+        raise ServiceError(
+            409, "registration_deadline_passed", "Укажи новый срок регистрации в будущем."
+        )
+    row = (
+        connection.execute(
+            update(tournaments)
+            .where(tournaments.c.id == current.id)
+            .values(status="registration_open")
+            .returning(tournaments)
+        )
+        .mappings()
+        .one()
+    )
+    return Tournament.model_validate(row)

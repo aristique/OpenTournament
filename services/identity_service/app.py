@@ -141,6 +141,9 @@ def create_app() -> FastAPI:
     service_token = os.environ["TEAM_IDENTITY_TOKEN"]
     if re.fullmatch(r"[a-f0-9]{64}", service_token) is None:
         raise RuntimeError("TEAM_IDENTITY_TOKEN must contain 64 lowercase hexadecimal characters")
+    tournament_token = os.environ["TOURNAMENT_IDENTITY_TOKEN"]
+    if re.fullmatch(r"[a-f0-9]{64}", tournament_token) is None or tournament_token == service_token:
+        raise RuntimeError("TOURNAMENT_IDENTITY_TOKEN must be a distinct 64-character hex secret")
     rate_limiter = RateLimiter(settings.rate_limit, settings.rate_window_seconds)
 
     def public_write(
@@ -540,10 +543,20 @@ def create_app() -> FastAPI:
         ):
             raise RequestRejected()
 
+    def require_session_client(
+        token: str | None = Header(default=None, alias="X-Service-Token"),
+    ) -> None:
+        if token is None or re.fullmatch(r"[a-f0-9]{64}", token) is None:
+            raise RequestRejected()
+        known_team = secrets.compare_digest(token, service_token)
+        known_tournament = secrets.compare_digest(token, tournament_token)
+        if not (known_team or known_tournament):
+            raise RequestRejected()
+
     @app.post(
         "/internal/v1/sessions/introspect",
         response_model=IdentityContext,
-        dependencies=[Depends(require_service)],
+        dependencies=[Depends(require_session_client)],
         include_in_schema=False,
     )
     def introspect(lookup: SessionLookup) -> IdentityContext | JSONResponse:

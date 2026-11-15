@@ -1924,6 +1924,124 @@ input[aria-invalid=true] {
 .sent-history p:not(:empty) {
   margin-top:8px
 }
+.tournament-section + .tournament-section {
+  margin-top:28px
+}
+.tournament-section > h2,.tournament-editor > h2 {
+  font-size:18px;
+  margin-bottom:12px
+}
+.tournament-section > p:not(:empty),#tournament-message:not(:empty) {
+  margin:6px 0 16px;
+  font-size:13px
+}
+.tournament-grid {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(min(225px,100%),1fr));
+  gap:12px
+}
+.tournament-card,.tournament-settings > div,.tournament-editor {
+  border:1px solid #2b3548;
+  border-radius:8px;
+  background:#141b28;
+  padding:16px
+}
+.tournament-card:hover {
+  border-color:#6578a6
+}
+.tournament-card h3 {
+  margin:8px 0;
+  font-size:17px;
+  overflow-wrap:anywhere
+}
+.tournament-card p {
+  font-size:12px
+}
+.tournament-status {
+  display:inline-block;
+  font-size:11px;
+  font-weight:700;
+  color:#b9c7e2
+}
+#tournament-name {
+  margin-top:8px;
+  overflow-wrap:anywhere
+}
+.tournament-description {
+  max-width:70ch;
+  white-space:pre-wrap;
+  overflow-wrap:anywhere;
+  line-height:1.6
+}
+.tournament-settings {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(min(175px,100%),1fr));
+  gap:10px;
+  margin:20px 0
+}
+.tournament-settings dt {
+  margin-bottom:5px;
+  color:#a7b3c9;
+  font-size:12px
+}
+.tournament-settings dd {
+  margin:0;
+  font-weight:700;
+  font-size:14px
+}
+.tournament-editor {
+  max-width:740px;
+  padding:20px
+}
+.tournament-form-grid {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:0 12px
+}
+#tournament-form select,#tournament-form textarea {
+  width:100%;
+  color:#eef2fc;
+  background:#101724;
+  border:1px solid #3a4964;
+  border-radius:5px;
+  padding:10px 12px;
+  font:inherit;
+  font-size:13px
+}
+#tournament-form select {
+  min-height:44px
+}
+#tournament-form textarea {
+  resize:vertical
+}
+#tournament-form select:focus-visible,#tournament-form textarea:focus-visible {
+  outline:2px solid #b9c0ff;
+  outline-offset:3px
+}
+#tournament-form input[type=datetime-local] {
+  color-scheme:dark;
+  min-width:0
+}
+.tournament-controls {
+  display:flex;
+  flex-wrap:wrap;
+  gap:8px;
+  margin-top:16px
+}
+@media(max-width:560px) {
+  .tournament-form-grid {
+    grid-template-columns:1fr
+  }
+}
+@media(max-width:430px) {
+  .main-nav a {
+    gap:3px;
+    padding-inline:5px
+  }
+  .main-nav .icon {
+    display:none
+  }
+}
 #friends-panel h3 {
   margin:16px 0 5px;
   font-size:13px
