@@ -17,6 +17,7 @@ class ServiceError(Exception):
 class IdentityContext(BaseModel):
     user_id: UUID
     csrf_token: str = Field(pattern=r"^[A-Za-z0-9_-]{43}$")
+    display_name: str | None = Field(default=None, min_length=1, max_length=64)
 
 
 class RemoteErrorResponse(BaseModel):

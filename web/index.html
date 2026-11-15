@@ -80,7 +80,7 @@
       </section>
     </section>
     <section id="games-page" hidden><div class="page-heading"><div><div class="eyebrow">OPEN TOURNAMENT / ИГРЫ</div><h1>Твоя дисциплина<span class="title-dot">.</span></h1><p class="page-subtitle">Три игры. Для каждой — свой состав из пяти игроков.</p></div></div><div id="games-page-loading" class="catalogue-loading" role="status">Загружаем игры…</div><div id="all-games" class="games-grid games-grid-large"></div><div id="games-page-error" class="state-panel" role="alert" hidden><h2>Игры пока недоступны</h2><button class="button button-outline" data-reload-games>Попробовать ещё раз</button></div></section>
-    <section id="team-page" hidden><a class="back-link" href="/" data-route><svg class="icon"><use href="/assets/icons.svg#back"></use></svg>К моим командам</a><div id="card-loading" class="state-panel" role="status"><span class="loading-bar"></span><h2>Открываем команду</h2></div><div id="card-error" class="state-panel" role="alert" hidden><h2 id="card-error-title">Не удалось открыть команду</h2><p id="card-error-text"></p><button id="card-retry" class="button button-outline">Повторить</button></div><div id="card-content" hidden><div class="team-banner" id="team-banner"><span id="card-game" class="game-tag"></span><div class="team-banner-bottom"><div class="team-emblem" id="card-emblem" aria-hidden="true"></div><div><div class="eyebrow">КОМАНДА</div><h1 id="card-name"></h1></div></div></div><div class="roster-heading"><div><h2>Основной состав</h2><p id="roster-count" class="muted"></p></div><span id="captain-badge" class="captain-badge" hidden><svg class="icon"><use href="/assets/icons.svg#crown"></use></svg>Ты — капитан</span></div><div id="roster" class="roster-grid"></div><section id="sent-invitations" class="invitation-panel" aria-labelledby="sent-title" hidden>
+    <section id="team-page" hidden><a class="back-link" href="/" data-route><svg class="icon"><use href="/assets/icons.svg#back"></use></svg>К моим командам</a><div id="card-loading" class="state-panel" role="status"><span class="loading-bar"></span><h2>Открываем команду</h2></div><div id="card-error" class="state-panel" role="alert" hidden><h2 id="card-error-title">Не удалось открыть команду</h2><p id="card-error-text"></p><button id="card-retry" class="button button-outline">Повторить</button></div><div id="card-content" hidden><div class="team-banner" id="team-banner"><span id="card-game" class="game-tag"></span><div class="team-banner-bottom"><div class="team-emblem" id="card-emblem" aria-hidden="true"></div><div><div class="eyebrow">КОМАНДА</div><h1 id="card-name"></h1></div></div></div><div class="roster-heading"><div><h2>Основной состав</h2><p id="roster-count" class="muted"></p></div><div class="actions"><button id="team-chat" type="button" class="button button-outline button-small" hidden>Чат команды</button><span id="captain-badge" class="captain-badge" hidden><svg class="icon"><use href="/assets/icons.svg#crown"></use></svg>Ты — капитан</span></div></div><div id="roster" class="roster-grid"></div><section id="sent-invitations" class="invitation-panel" aria-labelledby="sent-title" hidden>
       <div class="invitation-heading"><h2 id="sent-title">Приглашения команды</h2><button id="sent-refresh" type="button" class="button button-outline button-small">Обновить</button></div>
       <form id="invite-form" method="post">
         <div class="field"><label for="invite-nickname">Никнейм игрока</label><input id="invite-nickname" name="nickname" required maxlength="64" autocapitalize="none" spellcheck="false" placeholder="night_shift" aria-describedby="invite-message"></div>
@@ -192,6 +192,24 @@
     <fieldset class="game-fieldset"><legend>Выбери игру</legend><div id="create-game-options" class="game-options"></div><span class="field-error" id="game-code-error" data-field-error="game_code"></span></fieldset>
 
     <div id="create-message" class="form-message" role="alert" hidden></div><button id="create-recheck" class="button button-outline button-full" type="button" hidden>Проверить результат</button><button id="create-submit" class="button button-primary button-full" type="submit">Создать команду<svg class="icon"><use href="/assets/icons.svg#arrow"></use></svg></button>
+  </form>
+</dialog>
+<dialog id="chat-dialog" aria-labelledby="chat-title">
+  <div class="dialog-header">
+    <span id="chat-type" class="eyebrow"></span>
+    <button type="button" class="button button-icon" data-close="chat-dialog" aria-label="Закрыть чат"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#close"></use></svg></button>
+  </div>
+  <h2 id="chat-title"></h2>
+  <p id="chat-expiry" class="muted small"></p>
+  <div class="chat-history-actions">
+    <button id="chat-older" type="button" class="button button-outline button-small" hidden>Ранее</button>
+    <button id="chat-latest" type="button" class="button button-outline button-small" hidden>К последним</button>
+  </div>
+  <ol id="chat-history" class="chat-history" aria-label="Переписка" tabindex="0"></ol>
+  <p id="chat-status" class="muted small" role="status"></p>
+  <form id="chat-form" method="post">
+    <div class="field"><label for="chat-text">Сообщение</label><textarea id="chat-text" name="text" rows="2" maxlength="2000" required></textarea></div>
+    <button id="chat-send" class="button button-primary" type="submit">Отправить</button>
   </form>
 </dialog>
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>

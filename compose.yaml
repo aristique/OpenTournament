@@ -28,6 +28,13 @@ x-registration-database-environment: &registration-database-environment
   DB_USER: registration
   DB_PASSWORD: ${REGISTRATION_DB_PASSWORD:?Run python scripts/setup_local_env.py first}
 
+x-chat-database-environment: &chat-database-environment
+  DB_HOST: postgres
+  DB_PORT: "5432"
+  DB_NAME: chat_db
+  DB_USER: chat
+  DB_PASSWORD: ${CHAT_DB_PASSWORD:?Run python scripts/setup_local_env.py first}
+
 services:
   postgres:
     image: postgres:17.12-bookworm
@@ -110,6 +117,7 @@ services:
       TEAM_IDENTITY_TOKEN: ${TEAM_IDENTITY_TOKEN:?Run python scripts/setup_local_env.py first}
       TOURNAMENT_IDENTITY_TOKEN: ${TOURNAMENT_IDENTITY_TOKEN:?Run python scripts/setup_local_env.py first}
       REGISTRATION_IDENTITY_TOKEN: ${REGISTRATION_IDENTITY_TOKEN:?Run python scripts/setup_local_env.py first}
+      CHAT_IDENTITY_TOKEN: ${CHAT_IDENTITY_TOKEN:?Run python scripts/setup_local_env.py first}
     command: ["python", "-m", "uvicorn", "services.identity_service.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--no-proxy-headers"]
     ports:
       - "127.0.0.1:${IDENTITY_PORT:-8002}:8000"
@@ -208,6 +216,51 @@ services:
       - "127.0.0.1:${REGISTRATION_PORT:-8004}:8000"
     depends_on:
       registration-migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=3).close()"]
+      interval: 2s
+      timeout: 4s
+      retries: 30
+      start_period: 5s
+
+  chat-db-init:
+    image: postgres:17.12-bookworm
+    entrypoint: ["/bin/sh", "/provision-chat.sh"]
+    environment:
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGUSER: postgres
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Run python scripts/setup_local_env.py first}
+      CHAT_DB_PASSWORD: ${CHAT_DB_PASSWORD:?Run python scripts/setup_local_env.py first}
+    volumes:
+      - ./infrastructure/postgres/provision-chat.sh:/provision-chat.sh:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  chat-migrate:
+    build: .
+    environment: *chat-database-environment
+    command: ["python", "-m", "alembic", "-c", "chat-alembic.ini", "upgrade", "head"]
+    depends_on:
+      chat-db-init:
+        condition: service_completed_successfully
+
+  chat:
+    build: .
+    environment:
+      <<: *chat-database-environment
+      CHAT_ALLOWED_ORIGIN: ${CHAT_ALLOWED_ORIGIN:-http://127.0.0.1:8005}
+      WEB_ALLOWED_ORIGIN: ${WEB_ALLOWED_ORIGIN:-http://127.0.0.1:8080}
+      CHAT_IDENTITY_TOKEN: ${CHAT_IDENTITY_TOKEN:?Run python scripts/setup_local_env.py first}
+      IDENTITY_URL: ${IDENTITY_URL:-http://identity:8000}
+      TEAM_URL: ${TEAM_URL:-http://team:8000}
+    command: ["python", "-m", "uvicorn", "services.chat_service.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--no-proxy-headers"]
+    ports:
+      - "127.0.0.1:${CHAT_PORT:-8005}:8000"
+    depends_on:
+      chat-migrate:
         condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=3).close()"]

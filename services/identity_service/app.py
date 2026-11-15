@@ -23,7 +23,7 @@ from pydantic import (
     SecretStr,
     field_validator,
 )
-from sqlalchemy import create_engine, func, select, update
+from sqlalchemy import and_, create_engine, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import OperationalError, ProgrammingError, SQLAlchemyError
 from starlette.exceptions import HTTPException
@@ -31,6 +31,7 @@ from starlette.middleware.base import RequestResponseEndpoint
 
 from services.common.email_address import EmailAddress
 from services.common.nickname import Nickname
+from services.common.service_client import IdentityContext
 from services.identity_service.database import (
     SchemaNotReadyError,
     database_url,
@@ -99,11 +100,6 @@ class SessionLookup(BaseModel):
     session_token: SecretStr = Field(min_length=1, max_length=128)
 
 
-class IdentityContext(BaseModel):
-    user_id: UUID
-    csrf_token: str
-
-
 class RosterProfiles(BaseModel):
     model_config = ConfigDict(extra="forbid")
     user_ids: list[UUID] = Field(min_length=1, max_length=5)
@@ -155,6 +151,13 @@ def create_app() -> FastAPI:
         tournament_token,
     }:
         raise RuntimeError("REGISTRATION_IDENTITY_TOKEN must be a distinct 64-character hex secret")
+    chat_token = os.environ["CHAT_IDENTITY_TOKEN"]
+    if re.fullmatch(r"[a-f0-9]{64}", chat_token) is None or chat_token in {
+        service_token,
+        tournament_token,
+        registration_token,
+    }:
+        raise RuntimeError("CHAT_IDENTITY_TOKEN must be a distinct 64-character hex secret")
     rate_limiter = RateLimiter(settings.rate_limit, settings.rate_window_seconds)
 
     def public_write(
@@ -562,20 +565,61 @@ def create_app() -> FastAPI:
         known_team = secrets.compare_digest(token, service_token)
         known_tournament = secrets.compare_digest(token, tournament_token)
         known_registration = secrets.compare_digest(token, registration_token)
-        if not (known_team or known_tournament or known_registration):
+        known_chat = secrets.compare_digest(token, chat_token)
+        if not (known_team or known_tournament or known_registration or known_chat):
             raise RequestRejected()
+
+    @app.get("/internal/v1/friendships/{user_id}/{friend_id}", include_in_schema=False)
+    def check_friendship(
+        user_id: UUID,
+        friend_id: UUID,
+        token: Annotated[str | None, Header(alias="X-Service-Token")] = None,
+    ) -> bool:
+        if token is None or not secrets.compare_digest(token.encode(), chat_token.encode()):
+            raise RequestRejected()
+        with engine.connect() as connection:
+            require_current_schema(connection)
+            return (
+                connection.scalar(
+                    select(friendships.c.id)
+                    .where(
+                        friendships.c.accepted,
+                        or_(
+                            and_(
+                                friendships.c.requester_id == user_id,
+                                friendships.c.recipient_id == friend_id,
+                            ),
+                            and_(
+                                friendships.c.requester_id == friend_id,
+                                friendships.c.recipient_id == user_id,
+                            ),
+                        ),
+                    )
+                    .limit(1)
+                )
+                is not None
+            )
 
     @app.post(
         "/internal/v1/sessions/introspect",
         response_model=IdentityContext,
+        response_model_exclude_none=True,
         dependencies=[Depends(require_session_client)],
         include_in_schema=False,
     )
-    def introspect(lookup: SessionLookup) -> IdentityContext | JSONResponse:
+    def introspect(
+        lookup: SessionLookup, token: Annotated[str | None, Header(alias="X-Service-Token")] = None
+    ) -> IdentityContext | JSONResponse:
         session = current_session(lookup.session_token.get_secret_value())
         if session is None:
             return invalid_session()
-        return IdentityContext(user_id=session.user.id, csrf_token=session.csrf_token)
+        return IdentityContext(
+            user_id=session.user.id,
+            csrf_token=session.csrf_token,
+            display_name=session.user.display_name
+            if token and secrets.compare_digest(token, chat_token)
+            else None,
+        )
 
     @app.exception_handler(FriendError)
     async def friend_error(_: Request, exc: FriendError) -> JSONResponse:

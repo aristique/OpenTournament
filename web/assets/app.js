@@ -1,4 +1,5 @@
 import { ApiError, request } from "./api.js";
+import { setupChat } from "./chat.js";
 import { setupTournaments } from "./tournaments.js";
 
 const $ = (id) => document.getElementById(id);
@@ -98,6 +99,7 @@ function setSession(session) {
   state.session = session;
   state.sessionStatus = session ? "signed-in" : "guest";
   if (changed || !session) {
+    chat.close();
     teamsVersion += 1;
     state.teams = [];
     state.teamsStatus = "idle";
@@ -618,7 +620,13 @@ async function loadFriends(feedback = "") {
       request("/api/v1/me/friends"), request("/api/v1/me/friend-requests"),
     ]);
     if (state.session !== session || friendsVersion !== version) return;
-    $("friend-list").replaceChildren(...friends.map((friend) => playerRow(friend, "")));
+    $("friend-list").replaceChildren(...friends.map((friend) => {
+      const button = node("button", "button button-outline button-small", "Написать");
+      button.type = "button";
+      button.setAttribute("aria-label", `Написать: ${friend.display_name}`);
+      button.addEventListener("click", () => chat.openDirect(friend));
+      return playerRow(friend, "", button);
+    }));
     $("friend-request-list").replaceChildren(...requests.map(friendRequestRow));
     $("friend-requests").hidden = requests.length === 0;
     $("friends-empty").hidden = friends.length > 0;
@@ -908,6 +916,7 @@ function renderCard(team) {
   $("card-emblem").textContent = initials(team.name);
   $("roster-count").textContent = `${team.member_ids.length} из 5 мест занято`;
   $("captain-badge").hidden = state.session?.user.id !== team.captain_id;
+  $("team-chat").hidden = !team.member_ids.includes(state.session?.user.id);
   const slots = [];
   for (let index = 0; index < 5; index += 1) {
     const id = team.member_ids[index];
@@ -998,6 +1007,7 @@ function isTournamentPath(path) {
 
 function renderRoute() {
   revealHeader();
+  chat.close();
   setInboxOpen(false);
   cardVersion += 1;
   resetSentInvitations();
@@ -1054,6 +1064,9 @@ $("create-form").addEventListener("submit", submitCreate);
 $("create-recheck").addEventListener("click", recheckCreation);
 $("create-game-options").addEventListener("change", updateCreateSubmit);
 $("logout-button").addEventListener("click", logout);
+$("team-chat").addEventListener("click", () => {
+  if (state.card) chat.openTeam(state.card);
+});
 $("teams-retry").addEventListener("click", () => state.session ? retryTeamsAndCreation() : restoreSession());
 $("notice-retry").addEventListener("click", () => noticeAction?.());
 $("card-retry").addEventListener("click", renderRoute);
@@ -1074,6 +1087,7 @@ $("password-toggle").addEventListener("click", () => {
   $("password-toggle").setAttribute("aria-pressed", String(showing));
 });
 window.addEventListener("popstate", renderRoute);
+const chat = setupChat({ getSession: () => state.session, expireSession: () => setSession(null) });
 const tournamentPages = setupTournaments({
   getSession: () => state.session,
   getGames: () => state.games,
