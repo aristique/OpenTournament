@@ -104,6 +104,11 @@ class IdentityContext(BaseModel):
     csrf_token: str
 
 
+class RosterProfiles(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    user_ids: list[UUID] = Field(min_length=1, max_length=5)
+
+
 class ErrorResponse(BaseModel):
     code: str
     message: str
@@ -144,6 +149,12 @@ def create_app() -> FastAPI:
     tournament_token = os.environ["TOURNAMENT_IDENTITY_TOKEN"]
     if re.fullmatch(r"[a-f0-9]{64}", tournament_token) is None or tournament_token == service_token:
         raise RuntimeError("TOURNAMENT_IDENTITY_TOKEN must be a distinct 64-character hex secret")
+    registration_token = os.environ["REGISTRATION_IDENTITY_TOKEN"]
+    if re.fullmatch(r"[a-f0-9]{64}", registration_token) is None or registration_token in {
+        service_token,
+        tournament_token,
+    }:
+        raise RuntimeError("REGISTRATION_IDENTITY_TOKEN must be a distinct 64-character hex secret")
     rate_limiter = RateLimiter(settings.rate_limit, settings.rate_window_seconds)
 
     def public_write(
@@ -550,7 +561,8 @@ def create_app() -> FastAPI:
             raise RequestRejected()
         known_team = secrets.compare_digest(token, service_token)
         known_tournament = secrets.compare_digest(token, tournament_token)
-        if not (known_team or known_tournament):
+        known_registration = secrets.compare_digest(token, registration_token)
+        if not (known_team or known_tournament or known_registration):
             raise RequestRejected()
 
     @app.post(
@@ -647,5 +659,20 @@ def create_app() -> FastAPI:
         with engine.connect() as connection:
             require_current_schema(connection)
             return find_player(connection, lookup.nickname)
+
+    @app.post("/internal/v1/accounts/roster-profiles", include_in_schema=False)
+    def roster_profiles(
+        query: RosterProfiles, token: str | None = Header(default=None, alias="X-Service-Token")
+    ) -> list[PlayerReference]:
+        if token is None or not secrets.compare_digest(token.encode(), registration_token.encode()):
+            raise RequestRejected()
+        with engine.connect() as connection:
+            require_current_schema(connection)
+            rows = connection.execute(
+                select(users.c.id, users.c.nickname, users.c.display_name)
+                .where(users.c.id.in_(query.user_ids))
+                .order_by(users.c.id)
+            ).mappings()
+            return [PlayerReference.model_validate(row) for row in rows]
 
     return app

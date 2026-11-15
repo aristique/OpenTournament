@@ -112,6 +112,33 @@
           <button type="button" id="edit-tournament" class="button button-outline">Редактировать</button>
           <button type="button" id="publish-tournament" class="button button-primary">Опубликовать</button>
         </div>
+        <div id="tournament-entries" hidden>
+          <section class="invitation-panel" aria-labelledby="accepted-teams-title">
+            <div class="invitation-heading">
+              <h2 id="accepted-teams-title">Принятые команды <span id="accepted-teams-count" class="muted small"></span></h2>
+              <button type="button" id="refresh-entries" class="button button-outline button-small">Обновить</button>
+            </div>
+            <p id="accepted-teams-message" class="muted small" role="status"></p>
+            <ul id="accepted-teams-list" class="invitation-list"></ul>
+          </section>
+          <section id="tournament-my-entries" class="invitation-panel" aria-labelledby="my-entries-title" hidden>
+            <h2 id="my-entries-title">Мои заявки</h2>
+            <p id="entry-action-message" class="small" role="status"></p>
+            <form id="entry-form" method="post" hidden>
+              <div class="field"><label for="entry-team">Команда</label><select id="entry-team" name="team_id" required></select></div>
+              <button type="submit" class="button button-primary">Подать заявку</button>
+            </form>
+            <p id="entry-form-hint" class="muted small"></p>
+            <p id="my-entries-message" class="muted small" role="status"></p>
+            <ul id="my-entries-list" class="invitation-list"></ul>
+          </section>
+          <section id="tournament-manage-entries" class="invitation-panel" aria-labelledby="manage-entries-title" hidden>
+            <h2 id="manage-entries-title">Заявки турнира</h2>
+            <p id="entries-review-message" class="small" role="status"></p>
+            <p id="manage-entries-message" class="muted small" role="status"></p>
+            <ul id="manage-entries-list" class="invitation-list"></ul>
+          </section>
+        </div>
       </div>
     </section>
     <section id="tournament-editor" class="tournament-editor" aria-labelledby="tournament-editor-title" hidden>

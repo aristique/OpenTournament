@@ -1998,7 +1998,7 @@ input[aria-invalid=true] {
   grid-template-columns:repeat(2,minmax(0,1fr));
   gap:0 12px
 }
-#tournament-form select,#tournament-form textarea {
+#tournament-form select,#tournament-form textarea,#entry-team,.entry-reason textarea {
   width:100%;
   color:#eef2fc;
   background:#101724;
@@ -2008,13 +2008,14 @@ input[aria-invalid=true] {
   font:inherit;
   font-size:13px
 }
-#tournament-form select {
+#tournament-form select,#entry-team {
   min-height:44px
 }
-#tournament-form textarea {
+#tournament-form textarea,.entry-reason textarea {
   resize:vertical
 }
-#tournament-form select:focus-visible,#tournament-form textarea:focus-visible {
+#tournament-form select:focus-visible,#tournament-form textarea:focus-visible,
+#entry-team:focus-visible,.entry-reason textarea:focus-visible {
   outline:2px solid #b9c0ff;
   outline-offset:3px
 }
@@ -2027,6 +2028,54 @@ input[aria-invalid=true] {
   flex-wrap:wrap;
   gap:8px;
   margin-top:16px
+}
+#entry-form {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto;
+  align-items:end;
+  gap:8px;
+  margin-top:12px
+}
+#entry-form .field {
+  margin:0
+}
+#entry-form .button {
+  min-height:44px
+}
+.entry-row {
+  padding:12px 0 0;
+  margin-top:12px;
+  border-top:1px solid #2b3548;
+  overflow-wrap:anywhere
+}
+.entry-actions {
+  display:flex;
+  align-items:flex-start;
+  flex-wrap:wrap;
+  gap:8px;
+  margin-top:10px
+}
+.entry-status {
+  color:#b9c7e2;
+  font-size:12px
+}
+.entry-rejection,.entry-snapshot,.entry-reason form {
+  margin-top:8px
+}
+.entry-snapshot summary {
+  cursor:pointer;
+  color:#b9c7e2;
+  font-size:12px
+}
+.entry-snapshot ul {
+  font-size:12px;
+  padding-inline-start:20px
+}
+.entry-reason[open] {
+  flex-basis:100%
+}
+.entry-reason textarea {
+  max-width:460px
 }
 @media(max-width:560px) {
   .tournament-form-grid {

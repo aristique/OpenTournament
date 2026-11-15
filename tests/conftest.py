@@ -44,6 +44,9 @@ class ComposeStack:
                 "TEAM_DB_PASSWORD",
                 "TEAM_IDENTITY_TOKEN",
                 "TOURNAMENT_IDENTITY_TOKEN",
+                "REGISTRATION_DB_PASSWORD",
+                "REGISTRATION_IDENTITY_TOKEN",
+                "REGISTRATION_TEAM_TOKEN",
             ):
                 output = output.replace(self.environment[name], "<redacted>")
             raise RuntimeError(f"Compose {' '.join(arguments)} failed:\n{output}")
@@ -83,6 +86,7 @@ def compose_project(*, settings: dict[str, str] | None = None) -> Iterator[Compo
         TOURNAMENT_PORT="0",
         IDENTITY_PORT="0",
         TEAM_PORT="0",
+        REGISTRATION_PORT="0",
         WEB_PORT="0",
         WEB_ALLOWED_ORIGIN="http://127.0.0.1:8080",
         TEAM_ALLOWED_ORIGIN="http://127.0.0.1:8003",
@@ -90,6 +94,12 @@ def compose_project(*, settings: dict[str, str] | None = None) -> Iterator[Compo
         TEAM_IDENTITY_TOKEN=secrets.token_hex(32),
         TOURNAMENT_ALLOWED_ORIGIN="http://127.0.0.1:8001",
         TOURNAMENT_IDENTITY_TOKEN=secrets.token_hex(32),
+        REGISTRATION_ALLOWED_ORIGIN="http://127.0.0.1:8004",
+        REGISTRATION_DB_PASSWORD=secrets.token_hex(32),
+        REGISTRATION_IDENTITY_TOKEN=secrets.token_hex(32),
+        REGISTRATION_TEAM_TOKEN=secrets.token_hex(32),
+        TOURNAMENT_URL="http://tournament:8000",
+        TEAM_URL="http://team:8000",
         IDENTITY_URL="http://identity:8000",
         CATALOG_URL="http://tournament:8000",
         POSTGRES_PASSWORD=secrets.token_hex(32),

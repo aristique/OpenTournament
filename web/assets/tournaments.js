@@ -1,4 +1,5 @@
 import { request } from "./api.js";
+import { setupTournamentEntries } from "./tournament-entries.js";
 
 const bracketLabels = {
   single_elimination: "Выбывание после поражения",
@@ -18,6 +19,7 @@ function tournamentStatus(tournament) {
 }
 
 export function setupTournaments({ getSession, getGames, go, signIn, gameLabels }) {
+  const entries = setupTournamentEntries(getSession);
   const form = $("tournament-form");
   const submitButton = form.querySelector("button[type=submit]");
   let version = 0;
@@ -96,6 +98,7 @@ export function setupTournaments({ getSession, getGames, go, signIn, gameLabels 
       return block;
     }));
     $("tournament-controls").hidden = tournament.status !== "draft" || tournament.owner_id !== getSession()?.user.id;
+    entries.show(tournament);
   }
 
   async function loadTournament(id, activeVersion) {
@@ -117,6 +120,7 @@ export function setupTournaments({ getSession, getGames, go, signIn, gameLabels 
   }
 
   function render(path) {
+    entries.clear();
     const activeVersion = ++version;
     current = null;
     editId = null;

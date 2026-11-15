@@ -4,6 +4,7 @@ import re
 import secrets
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from hashlib import sha256
 from typing import Annotated, Any, Literal
 from uuid import UUID, uuid4
 
@@ -60,6 +61,10 @@ class Team(BaseModel):
     member_ids: list[UUID]
 
 
+class TeamRoster(Team):
+    version: str
+
+
 class InvitePlayer(BaseModel):
     model_config = ConfigDict(extra="forbid")
     nickname: Nickname
@@ -86,6 +91,12 @@ def create_app() -> FastAPI:
     identity = TeamServiceClient("IDENTITY_URL")
     catalog = TeamServiceClient("CATALOG_URL")
     service_token = os.environ["TEAM_IDENTITY_TOKEN"]
+    registration_token = os.environ["REGISTRATION_TEAM_TOKEN"]
+    if (
+        re.fullmatch(r"[a-f0-9]{64}", registration_token) is None
+        or registration_token == service_token
+    ):
+        raise RuntimeError("REGISTRATION_TEAM_TOKEN must be a distinct 64-character hex secret")
     allowed_origins = configured_origins(
         os.environ["TEAM_ALLOWED_ORIGIN"], os.environ.get("WEB_ALLOWED_ORIGIN", "")
     )
@@ -111,7 +122,7 @@ def create_app() -> FastAPI:
         response = await call_next(request)
         path = request.url.path
         if (
-            path.startswith(("/api/v1/me/", "/api/v1/invitations/"))
+            path.startswith(("/api/v1/me/", "/api/v1/invitations/", "/internal/"))
             or path.endswith("/invitations")
             or (path == "/api/v1/teams" and request.method == "POST")
         ):
@@ -312,29 +323,43 @@ def create_app() -> FastAPI:
                 result[row["id"]].member_ids.append(row["user_id"])
         return list(result.values())
 
+    def read_team(team_id: UUID) -> Team:
+        with engine.connect() as connection:
+            require_current_schema(connection)
+            rows = (
+                connection.execute(
+                    select(teams, memberships.c.user_id)
+                    .select_from(teams.outerjoin(memberships))
+                    .where(teams.c.id == team_id)
+                    .order_by(memberships.c.user_id)
+                )
+                .mappings()
+                .all()
+            )
+        if not rows:
+            raise ServiceError(404, "team_not_found", "Команда не найдена.")
+        return Team(
+            **rows[0],
+            member_ids=[row["user_id"] for row in rows if row["user_id"] is not None],
+        )
+
     @app.get(
         "/api/v1/teams/{team_id}",
         response_model=Team,
         responses={code: {"model": ErrorResponse} for code in (404, 422, 500, 503)},
     )
     def get_team(team_id: UUID) -> Team:
-        with engine.connect() as connection:
-            require_current_schema(connection)
-            row = (
-                connection.execute(select(teams).where(teams.c.id == team_id))
-                .mappings()
-                .one_or_none()
-            )
-            if row is None:
-                raise ServiceError(404, "team_not_found", "Команда не найдена.")
-            member_ids = list(
-                connection.scalars(
-                    select(memberships.c.user_id)
-                    .where(memberships.c.team_id == team_id)
-                    .order_by(memberships.c.user_id)
-                )
-            )
-        return Team(**row, member_ids=member_ids)
+        return read_team(team_id)
+
+    @app.get("/internal/v1/teams/{team_id}/roster", include_in_schema=False)
+    def get_roster(
+        team_id: UUID, token: str | None = Header(default=None, alias="X-Service-Token")
+    ) -> TeamRoster:
+        if token is None or not secrets.compare_digest(token.encode(), registration_token.encode()):
+            raise ServiceError(403, "internal_forbidden", "Доступ запрещён.")
+        team = read_team(team_id)
+        version = sha256(team.model_dump_json().encode()).hexdigest()
+        return TeamRoster(**team.model_dump(), version=version)
 
     invitation_errors: dict[int | str, dict[str, Any]] = {
         code: {"model": ErrorResponse} for code in (401, 403, 404, 409, 422, 500, 503)
