@@ -21,6 +21,7 @@ def main() -> None:
         "TOURNAMENT_REGISTRATION_TOKEN": token_hex(32),
         "TOURNAMENT_MATCH_TOKEN": token_hex(32),
         "MATCH_DB_PASSWORD": token_hex(32),
+        "RABBITMQ_PASSWORD": token_hex(32),
         "TEAM_DB_PASSWORD": token_hex(32),
         "REGISTRATION_ALLOWED_ORIGIN": "http://127.0.0.1:8004",
         "REGISTRATION_DB_PASSWORD": token_hex(32),

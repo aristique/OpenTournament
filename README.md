@@ -70,6 +70,7 @@ python -m venv .venv
 - [Запуск турнира и сетка](docs/tasks/T013-tournament-launch.md)
 - [Счёт и продвижение по сетке](docs/tasks/T014-series-results.md)
 - [Исправление счёта и завершение турнира](docs/tasks/T015-corrections-and-completion.md)
+- [Завершение турнира через RabbitMQ](docs/tasks/T016-rabbitmq-completion.md)
 - [Заявки на участие в турнире](docs/tasks/T009-tournament-entries.md)
 - [Создание и публикация турниров](docs/tasks/T008-tournament-publication.md)
 - [Друзья и приглашения по никнейму](docs/tasks/T007a-friends-and-nicknames.md)
@@ -89,6 +90,6 @@ python -m venv .venv
 - [Сравнение инфраструктуры](docs/infrastructure-stack-research.md)
 - [Правила турнирных сеток и источники](docs/tournament-rules-research.md)
 
-Принятый backend-стек полного проекта: Python/FastAPI, PostgreSQL, RabbitMQ, REST, Docker Compose. В T001–T006 проверены Python/FastAPI/Uvicorn, PostgreSQL, Alembic, Argon2 и Compose; версии закреплены в зависимостях и образах. Первый frontend — HTML/CSS/модульный JavaScript. Nginx закреплён по версии и digest; RabbitMQ пока не реализован.
+Принятый backend-стек полного проекта: Python/FastAPI, PostgreSQL, RabbitMQ, REST, Docker Compose. В T001–T006 проверены Python/FastAPI/Uvicorn, PostgreSQL, Alembic, Argon2 и Compose; версии закреплены в зависимостях и образах. Первый frontend — HTML/CSS/модульный JavaScript. В T016 RabbitMQ доставляет событие завершения турнира внутри сети Docker.
 
 Реализация выполняется небольшими проверяемыми этапами с объяснением синтаксиса, архитектуры и упражнением на понимание. Критерий завершения — рабочие сценарии и способность автора объяснить их на защите.

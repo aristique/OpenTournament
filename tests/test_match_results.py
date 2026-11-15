@@ -7,10 +7,34 @@ from httpx2 import Client
 from test_team_invitations import player
 from test_tournament_entries import full_team, published_tournament
 
+REDELIVER_COMPLETION = """
+from time import monotonic
+from pika import BasicProperties
+from services.common.completion_queue import EXCHANGE, QUEUE, ROUTING_KEY, connect
+
+with connect() as broker:
+    channel = broker.channel()
+    deadline = monotonic() + 15
+    while monotonic() < deadline:
+        delivery, properties, body = channel.basic_get(QUEUE)
+        if delivery is not None:
+            break
+        broker.sleep(0.25)
+    else:
+        raise AssertionError("No preserved completion event")
+    channel.confirm_delivery()
+    channel.basic_publish(EXCHANGE, ROUTING_KEY, body, properties, mandatory=True)
+    channel.basic_nack(delivery.delivery_tag, requeue=True)
+    channel.basic_publish(
+        EXCHANGE, ROUTING_KEY, b'{}',
+        BasicProperties(content_type='application/json', delivery_mode=2), mandatory=True,
+    )
+"""
+
 
 def test_organiser_scores_series_and_lower_winner_triggers_reset(stack: ComposeStack) -> None:
     with ExitStack() as users:
-        owner, _, owner_id = users.enter_context(player(stack, "Organiser"))
+        owner, _, _ = users.enter_context(player(stack, "Organiser"))
         tournament = published_tournament(
             owner,
             team_capacity=4,
@@ -82,24 +106,28 @@ def test_organiser_scores_series_and_lower_winner_triggers_reset(stack: ComposeS
         view = bracket()
         assert view["champion_id"] is None
         assert view["matches"][-1]["status"] == "ready"
-        # Simulate tournament going down after authorising the final result.
-        stack.run("pause", "tournament")
+        stack.run("stop", "rabbitmq")
         try:
-            with Client(base_url=stack.base_url("match"), trust_env=False, timeout=7) as match:
-                final = match.post(
-                    f"/internal/v1/tournaments/{tournament}/matches/GF-R/result",
-                    headers={"X-Service-Token": stack.environment["TOURNAMENT_MATCH_TOKEN"]},
-                    json={**grand, "recorded_by": owner_id},
-                )
-                assert final.status_code == 200
+            final = owner.put(result("GF-R"), json=grand)
+            assert final.status_code == 200
             view = bracket()
             assert view["champion_id"] == final.json()["winner_id"]
+            assert owner.get(public).json()["status"] == "in_progress"
             stack.run("restart", "match")
             with Client(base_url=stack.base_url("match"), trust_env=False, timeout=7) as match:
                 stack.wait_for_ok(match, "/health/ready")
+            assert bracket()["champion_id"] == final.json()["winner_id"]
+            # Observe the queued event with the consumer held, then simulate a duplicate.
+            stack.run("pause", "tournament")
+            try:
+                stack.run("up", "--detach", "--wait", "rabbitmq")
+                stack.run("exec", "-T", "match", "python", "-c", REDELIVER_COMPLETION)
+                stack.run("restart", "rabbitmq")
+            finally:
+                stack.run("unpause", "tournament")
         finally:
-            stack.run("unpause", "tournament")
-        deadline = monotonic() + 12
+            stack.run("start", "rabbitmq")
+        deadline = monotonic() + 30
         while monotonic() < deadline:
             catalog = owner.get("/api/v1/tournaments").json()
             if any(item["id"] == tournament and item["status"] == "completed" for item in catalog):
@@ -115,3 +143,28 @@ def test_organiser_scores_series_and_lower_winner_triggers_reset(stack: ComposeS
             ]
             == "tournament_completed"
         )
+        deadline = monotonic() + 20
+        while monotonic() < deadline:
+            queues = stack.run(
+                "exec",
+                "-T",
+                "rabbitmq",
+                "rabbitmqctl",
+                "-q",
+                "list_queues",
+                "-p",
+                "opentournament",
+                "name",
+                "messages",
+            )
+            counts = dict(line.split() for line in queues.splitlines() if "\t" in line)
+            if (
+                counts.get("tournament.completions") == "0"
+                and counts.get("tournament.completions.dead-letter") == "1"
+            ):
+                break
+            sleep(0.25)
+        else:
+            raise AssertionError(
+                "Expected duplicate acknowledged and invalid message dead-lettered"
+            )

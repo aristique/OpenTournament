@@ -8,6 +8,10 @@ python_version = "3.13"
 strict = true
 files = ["services", "tests", "scripts"]
 
+[[tool.mypy.overrides]]
+module = ["pika", "pika.*"]
+ignore_missing_imports = true
+
 [tool.ruff]
 target-version = "py313"
 line-length = 100

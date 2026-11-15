@@ -42,7 +42,9 @@ completion_outbox = Table(
     Column("launch_id", Uuid, nullable=False),
     Column("champion_id", Uuid, nullable=False),
     Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
-    Column("delivered_at", DateTime(timezone=True)),
+    Column("published_at", DateTime(timezone=True)),
+    Column("event_id", Uuid, nullable=False, unique=True, server_default=func.gen_random_uuid()),
+    Column("request_id", Uuid, nullable=False, server_default=func.gen_random_uuid()),
 )
 
 

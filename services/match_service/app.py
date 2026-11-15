@@ -10,13 +10,14 @@ from uuid import UUID, uuid4
 
 from fastapi import Depends, FastAPI, Header, Request
 from fastapi.responses import JSONResponse
+from pika.exceptions import AMQPError
 from sqlalchemy import create_engine, select
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.concurrency import run_in_threadpool
 
 from services.common.match_result import SeriesResult
-from services.common.service_client import ServiceClient, ServiceError
-from services.match_service.completion import deliver_completions
+from services.common.service_client import ServiceError
+from services.match_service.completion import publish_completions
 from services.match_service.database import (
     brackets,
     completion_outbox,
@@ -44,7 +45,6 @@ def create_app() -> FastAPI:
     token = os.environ["TOURNAMENT_MATCH_TOKEN"]
     if re.fullmatch(r"[a-f0-9]{64}", token) is None:
         raise RuntimeError("TOURNAMENT_MATCH_TOKEN must be a 64-character hex secret")
-    tournament = ServiceClient("TOURNAMENT_URL")
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -53,10 +53,10 @@ def create_app() -> FastAPI:
         async def send_pending() -> None:
             while not stop.is_set():
                 try:
-                    await run_in_threadpool(deliver_completions, engine, tournament, token)
-                except SQLAlchemyError:
+                    await run_in_threadpool(publish_completions, engine)
+                except (AMQPError, OSError, SQLAlchemyError) as error:
                     logging.getLogger(__name__).warning(
-                        "Completion delivery is temporarily unavailable."
+                        "Completion publishing will retry: %s", type(error).__name__
                     )
                 try:
                     await asyncio.wait_for(stop.wait(), timeout=2)
@@ -130,17 +130,29 @@ def create_app() -> FastAPI:
         include_in_schema=False,
         dependencies=[Depends(require_tournament)],
     )
-    def save_result(tournament_id: UUID, match_id: str, command: RecordScore) -> SeriesResult:
+    def save_result(
+        tournament_id: UUID,
+        match_id: str,
+        command: RecordScore,
+        request_id: Annotated[UUID | None, Header(alias="X-Request-ID")] = None,
+    ) -> SeriesResult:
         with engine.begin() as connection:
-            return record_score(connection, tournament_id, match_id, command)
+            return record_score(connection, tournament_id, match_id, command, request_id or uuid4())
 
     @app.post(
         "/internal/v1/tournaments/{tournament_id}/matches/{match_id}/corrections",
         include_in_schema=False,
         dependencies=[Depends(require_tournament)],
     )
-    def correct_result(tournament_id: UUID, match_id: str, command: CorrectScore) -> SeriesResult:
+    def correct_result(
+        tournament_id: UUID,
+        match_id: str,
+        command: CorrectScore,
+        request_id: Annotated[UUID | None, Header(alias="X-Request-ID")] = None,
+    ) -> SeriesResult:
         with engine.begin() as connection:
-            return correct_score(connection, tournament_id, match_id, command)
+            return correct_score(
+                connection, tournament_id, match_id, command, request_id or uuid4()
+            )
 
     return app

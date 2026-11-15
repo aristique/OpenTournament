@@ -68,7 +68,11 @@ def blocked_corrections(graph: Bracket, played: Collection[str]) -> set[str]:
 
 
 def report_champion(
-    connection: Connection, tournament_id: UUID, graph: Bracket, winners: dict[str, UUID]
+    connection: Connection,
+    tournament_id: UUID,
+    graph: Bracket,
+    winners: dict[str, UUID],
+    request_id: UUID,
 ) -> None:
     champion = graph.champion(winners)
     if champion is not None:
@@ -80,6 +84,7 @@ def report_champion(
                 tournament_id=tournament_id,
                 launch_id=launch_id,
                 champion_id=champion,
+                request_id=request_id,
             )
         )
 
@@ -134,7 +139,11 @@ def winner_for_score(
 
 
 def record_score(
-    connection: Connection, tournament_id: UUID, match_id: str, command: RecordScore
+    connection: Connection,
+    tournament_id: UUID,
+    match_id: str,
+    command: RecordScore,
+    request_id: UUID,
 ) -> SeriesResult:
     graph = restore_graph(read_bracket(connection, tournament_id, lock=True))
     results = saved_results(connection, tournament_id)
@@ -169,12 +178,16 @@ def record_score(
         .mappings()
         .one()
     )
-    report_champion(connection, tournament_id, graph, {**winners, match_id: winner})
+    report_champion(connection, tournament_id, graph, {**winners, match_id: winner}, request_id)
     return SeriesResult.model_validate(row)
 
 
 def correct_score(
-    connection: Connection, tournament_id: UUID, match_id: str, command: CorrectScore
+    connection: Connection,
+    tournament_id: UUID,
+    match_id: str,
+    command: CorrectScore,
+    request_id: UUID,
 ) -> SeriesResult:
     graph = restore_graph(read_bracket(connection, tournament_id, lock=True))
     results = saved_results(connection, tournament_id)
@@ -232,5 +245,5 @@ def correct_score(
         .mappings()
         .one()
     )
-    report_champion(connection, tournament_id, graph, {**winners, match_id: winner})
+    report_champion(connection, tournament_id, graph, {**winners, match_id: winner}, request_id)
     return SeriesResult.model_validate(row)

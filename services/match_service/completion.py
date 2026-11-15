@@ -1,39 +1,58 @@
-import json
-
+from pika import BasicProperties
 from sqlalchemy import func, select, update
 from sqlalchemy.engine import Engine
 
-from services.common.service_client import ServiceClient, ServiceError
+from services.common.completion_event import CompletionPayload, TournamentCompleted
+from services.common.completion_queue import (
+    EXCHANGE,
+    ROUTING_KEY,
+    connect,
+    declare_completion_queue,
+)
 from services.match_service.database import completion_outbox
 
 
-def deliver_completions(engine: Engine, tournament: ServiceClient, token: str) -> None:
+def publish_completions(engine: Engine) -> None:
     with engine.connect() as connection:
         pending = connection.execute(
             select(completion_outbox)
-            .where(completion_outbox.c.delivered_at.is_(None))
+            .where(completion_outbox.c.published_at.is_(None))
             .order_by(completion_outbox.c.created_at)
             .limit(8)
         ).all()
-    for event in pending:
-        try:
-            status, _ = tournament.request(
-                f"/internal/v1/tournaments/{event.tournament_id}/complete",
-                data=json.dumps(
-                    {
-                        "launch_id": str(event.launch_id),
-                        "champion_id": str(event.champion_id),
-                    }
-                ).encode(),
-                headers={"Content-Type": "application/json", "X-Service-Token": token},
+    if not pending:
+        return
+    with connect() as broker:
+        channel = broker.channel()
+        declare_completion_queue(channel)
+        channel.confirm_delivery()
+        for row in pending:
+            event = TournamentCompleted(
+                event_id=row.event_id,
+                event_type="TournamentCompleted",
+                schema_version=1,
+                occurred_at=row.created_at,
+                producer="match",
+                aggregate_id=row.tournament_id,
+                aggregate_version=1,
+                request_id=row.request_id,
+                payload=CompletionPayload(launch_id=row.launch_id, champion_id=row.champion_id),
             )
-        except ServiceError:
-            return
-        if status != 204:
-            return
-        with engine.begin() as connection:
-            connection.execute(
-                update(completion_outbox)
-                .where(completion_outbox.c.tournament_id == event.tournament_id)
-                .values(delivered_at=func.now())
+            channel.basic_publish(
+                exchange=EXCHANGE,
+                routing_key=ROUTING_KEY,
+                body=event.model_dump_json().encode(),
+                properties=BasicProperties(
+                    content_type="application/json",
+                    delivery_mode=2,
+                    message_id=str(event.event_id),
+                    type=event.event_type,
+                ),
+                mandatory=True,
             )
+            with engine.begin() as connection:
+                connection.execute(
+                    update(completion_outbox)
+                    .where(completion_outbox.c.event_id == event.event_id)
+                    .values(published_at=func.now())
+                )

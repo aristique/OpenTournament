@@ -43,6 +43,22 @@ x-match-database-environment: &match-database-environment
   DB_PASSWORD: ${MATCH_DB_PASSWORD:?Run python scripts/setup_local_env.py first}
 
 services:
+  rabbitmq:
+    image: rabbitmq:4.4.0@sha256:1166559c9e77b0208b9d96bfaf265ddbdd491ce3cebb8cf990aabe9274f16d2c
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: opentournament
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?Run python scripts/setup_local_env.py first}
+      RABBITMQ_DEFAULT_VHOST: opentournament
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_running"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 5s
+
   postgres:
     image: postgres:17.12-bookworm
     environment:
@@ -78,6 +94,7 @@ services:
       TOURNAMENT_REGISTRATION_TOKEN: ${TOURNAMENT_REGISTRATION_TOKEN:?Run python scripts/setup_local_env.py first}
       REGISTRATION_URL: ${REGISTRATION_URL:-http://registration:8000}
       MATCH_URL: ${MATCH_URL:-http://match:8000}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Run python scripts/setup_local_env.py first}
       TOURNAMENT_MATCH_TOKEN: ${TOURNAMENT_MATCH_TOKEN:?Run python scripts/setup_local_env.py first}
       IDENTITY_URL: ${IDENTITY_URL:-http://identity:8000}
     ports:
@@ -309,7 +326,7 @@ services:
     environment:
       <<: *match-database-environment
       TOURNAMENT_MATCH_TOKEN: ${TOURNAMENT_MATCH_TOKEN:?Run python scripts/setup_local_env.py first}
-      TOURNAMENT_URL: ${TOURNAMENT_URL:-http://tournament:8000}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Run python scripts/setup_local_env.py first}
     command: ["python", "-m", "uvicorn", "services.match_service.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--no-proxy-headers"]
     ports:
       - "127.0.0.1:${MATCH_PORT:-8006}:8000"
@@ -338,3 +355,4 @@ services:
 
 volumes:
   postgres_data:
+  rabbitmq_data:

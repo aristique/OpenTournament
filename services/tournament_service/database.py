@@ -1,6 +1,17 @@
 import os
 
-from sqlalchemy import Column, DateTime, ForeignKey, Integer, MetaData, String, Table, Text, Uuid
+from sqlalchemy import (
+    Column,
+    DateTime,
+    ForeignKey,
+    Integer,
+    MetaData,
+    String,
+    Table,
+    Text,
+    Uuid,
+    func,
+)
 from sqlalchemy.engine import URL
 
 metadata = MetaData()
@@ -29,6 +40,12 @@ tournaments = Table(
     Column("registration_snapshot_id", Uuid),
     Column("launch_id", Uuid),
     Column("champion_id", Uuid),
+)
+completion_inbox = Table(
+    "completion_inbox",
+    metadata,
+    Column("event_id", Uuid, primary_key=True),
+    Column("processed_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
 )
 
 

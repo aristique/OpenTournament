@@ -1,6 +1,8 @@
+import asyncio
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from threading import Event
 from uuid import uuid4
 
 from fastapi import FastAPI, Request, Response
@@ -9,11 +11,13 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlalchemy import create_engine, select
 from sqlalchemy.exc import SQLAlchemyError
+from starlette.concurrency import run_in_threadpool
 from starlette.middleware.base import RequestResponseEndpoint
 
 from services.common.service_client import ServiceError
-from services.tournament_service.database import database_url, games, tournaments
-from services.tournament_service.routes import create_completion_router, create_router
+from services.tournament_service.completion import consume_completions
+from services.tournament_service.database import completion_inbox, database_url, games, tournaments
+from services.tournament_service.routes import create_router
 from services.tournament_service.tournaments import TournamentSettings
 
 
@@ -39,14 +43,17 @@ def create_app() -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        stop = Event()
+        worker = asyncio.create_task(run_in_threadpool(consume_completions, engine, stop))
         try:
             yield
         finally:
+            stop.set()
+            await worker
             engine.dispose()
 
     app = FastAPI(title="OpenTournament: tournament service", version="0.8.0", lifespan=lifespan)
     app.include_router(create_router(engine))
-    app.include_router(create_completion_router(engine))
 
     @app.middleware("http")
     async def private_responses(request: Request, call_next: RequestResponseEndpoint) -> Response:
@@ -109,6 +116,7 @@ def create_app() -> FastAPI:
         with engine.connect() as connection:
             connection.execute(select(games).limit(1))
             connection.execute(select(tournaments).limit(0))
+            connection.execute(select(completion_inbox).limit(0))
         return {"status": "ready", "service": "tournament-service"}
 
     @app.get("/api/v1/games", responses={503: {"model": ErrorResponse}})

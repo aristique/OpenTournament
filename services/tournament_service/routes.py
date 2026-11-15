@@ -3,7 +3,7 @@ import os
 import re
 import secrets
 from typing import Annotated
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Header, Path, Request, Security
 from fastapi.security import APIKeyCookie
@@ -23,7 +23,6 @@ from services.tournament_service.tournaments import (
     Tournament,
     TournamentSettings,
     begin_launch,
-    complete_tournament,
     confirm_launch,
     confirm_registration_closed,
     create_draft,
@@ -36,34 +35,6 @@ from services.tournament_service.tournaments import (
 
 class EmptyCommand(BaseModel):
     model_config = ConfigDict(extra="forbid")
-
-
-class Completion(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    launch_id: UUID
-    champion_id: UUID
-
-
-def create_completion_router(engine: Engine) -> APIRouter:
-    router = APIRouter()
-    expected = os.environ["TOURNAMENT_MATCH_TOKEN"]
-
-    @router.post(
-        "/internal/v1/tournaments/{tournament_id}/complete",
-        status_code=204,
-        include_in_schema=False,
-    )
-    def complete(
-        tournament_id: UUID,
-        command: Completion,
-        token: Annotated[str | None, Header(alias="X-Service-Token")] = None,
-    ) -> None:
-        if token is None or not secrets.compare_digest(token.encode(), expected.encode()):
-            raise ServiceError(403, "internal_forbidden", "Доступ запрещён.")
-        with engine.begin() as connection:
-            complete_tournament(connection, tournament_id, command.launch_id, command.champion_id)
-
-    return router
 
 
 def create_router(engine: Engine) -> APIRouter:
@@ -295,7 +266,11 @@ def create_router(engine: Engine) -> APIRouter:
         status, body = match_service.request(
             f"/internal/v1/tournaments/{tournament_id}/matches/{match_id}/{action}",
             data=json.dumps(payload).encode(),
-            headers={"X-Service-Token": match_token, "Content-Type": "application/json"},
+            headers={
+                "X-Service-Token": match_token,
+                "Content-Type": "application/json",
+                "X-Request-ID": str(uuid4()),
+            },
         )
         try:
             if status == 200:
