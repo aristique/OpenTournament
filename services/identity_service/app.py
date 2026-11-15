@@ -6,6 +6,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 from hashlib import sha256
+from typing import Annotated
 from uuid import UUID, uuid4
 
 from argon2 import PasswordHasher
@@ -29,18 +30,32 @@ from starlette.exceptions import HTTPException
 from starlette.middleware.base import RequestResponseEndpoint
 
 from services.common.email_address import EmailAddress
+from services.common.nickname import Nickname
 from services.identity_service.database import (
     SchemaNotReadyError,
     database_url,
+    friendships,
     require_current_schema,
     sessions,
     users,
+)
+from services.identity_service.friends import (
+    FindPlayer,
+    FriendDecision,
+    FriendError,
+    FriendRequest,
+    PlayerReference,
+    decide_friend_request,
+    find_player,
+    list_relationships,
+    send_friend_request,
 )
 from services.identity_service.security import (
     AuthSettings,
     RateLimiter,
     RateLimitExceeded,
     RequestRejected,
+    require_json_write,
     require_origin,
     require_public_write,
 )
@@ -51,6 +66,7 @@ class Registration(BaseModel):
 
     email: EmailAddress
     display_name: str = Field(min_length=2, max_length=50)
+    nickname: Nickname | None = None
     password: SecretStr = Field(min_length=6, max_length=128)
 
     @field_validator("display_name", mode="before")
@@ -63,6 +79,7 @@ class Account(BaseModel):
     id: UUID
     email: str
     display_name: str
+    nickname: str
 
 
 class Login(BaseModel):
@@ -85,16 +102,6 @@ class SessionLookup(BaseModel):
 class IdentityContext(BaseModel):
     user_id: UUID
     csrf_token: str
-
-
-class AccountLookup(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    email: EmailAddress
-
-
-class AccountReference(BaseModel):
-    id: UUID
-    display_name: str
 
 
 class ErrorResponse(BaseModel):
@@ -148,7 +155,7 @@ def create_app() -> FastAPI:
         request: Request, call_next: RequestResponseEndpoint
     ) -> Response:
         response = await call_next(request)
-        if request.url.path.startswith(("/api/v1/auth/", "/internal/")):
+        if request.url.path.startswith(("/api/v1/auth/", "/api/v1/me/", "/internal/")):
             response.headers["Cache-Control"] = "no-store"
             response.headers["Vary"] = "Cookie"
         return response
@@ -164,6 +171,7 @@ def create_app() -> FastAPI:
                         users.c.id,
                         users.c.email,
                         users.c.display_name,
+                        users.c.nickname,
                         sessions.c.csrf_token,
                         sessions.c.expires_at,
                     )
@@ -305,6 +313,7 @@ def create_app() -> FastAPI:
             require_current_schema(connection)
             connection.execute(select(users).limit(0))
             connection.execute(select(sessions).limit(0))
+            connection.execute(select(friendships).limit(0))
         return {"status": "ready", "service": "identity-service"}
 
     @app.post(
@@ -324,28 +333,39 @@ def create_app() -> FastAPI:
     )
     def register(registration: Registration) -> Account | JSONResponse:
         password_hash = password_hasher.hash(registration.password.get_secret_value())
+        user_id = uuid4()
+        nickname = registration.nickname or f"player_{user_id.hex[:24]}"
         with engine.begin() as connection:
             require_current_schema(connection)
             row = (
                 connection.execute(
                     insert(users)
                     .values(
-                        id=uuid4(),
+                        id=user_id,
                         email=registration.email,
                         display_name=registration.display_name,
+                        nickname=nickname,
                         password_hash=password_hash,
                     )
-                    .on_conflict_do_nothing(index_elements=[users.c.email])
-                    .returning(users.c.id, users.c.email, users.c.display_name)
+                    .on_conflict_do_nothing()
+                    .returning(users.c.id, users.c.email, users.c.display_name, users.c.nickname)
                 )
                 .mappings()
                 .one_or_none()
             )
+            email_taken = (
+                row is None
+                and connection.scalar(select(users.c.id).where(users.c.email == registration.email))
+                is not None
+            )
         if row is None:
+            field = "email" if email_taken else "nickname"
             response = ErrorResponse(
-                code="email_taken",
-                message="Этот адрес почты уже используется.",
-                details={"email": "already_exists"},
+                code=f"{field}_taken",
+                message="Этот адрес почты уже используется."
+                if email_taken
+                else "Этот никнейм уже занят.",
+                details={field: "already_exists"},
                 request_id=str(uuid4()),
             )
             return JSONResponse(status_code=409, content=response.model_dump())
@@ -532,30 +552,87 @@ def create_app() -> FastAPI:
             return invalid_session()
         return IdentityContext(user_id=session.user.id, csrf_token=session.csrf_token)
 
+    @app.exception_handler(FriendError)
+    async def friend_error(_: Request, exc: FriendError) -> JSONResponse:
+        error = ErrorResponse(
+            code=exc.code,
+            message=exc.message,
+            details={},
+            request_id=str(uuid4()),
+        )
+        return JSONResponse(status_code=exc.status, content=error.model_dump())
+
+    def require_friends_session(
+        request: Request,
+        _: Annotated[str | None, Security(cookie_auth)],
+    ) -> SessionInfo:
+        session = current_session(request.cookies.get(SESSION_COOKIE_NAME, ""))
+        if session is None:
+            raise FriendError(401, "session_invalid", "Войдите в учётную запись.")
+        return session
+
+    def require_friends_write(
+        request: Request,
+        session: Annotated[SessionInfo, Depends(require_friends_session)],
+        csrf_token: str | None = Header(default=None, alias="X-CSRF-Token"),
+    ) -> SessionInfo:
+        require_json_write(request, settings.allowed_origins)
+        if (
+            csrf_token is None
+            or re.fullmatch(r"[A-Za-z0-9_-]{43}", csrf_token) is None
+            or not secrets.compare_digest(csrf_token, session.csrf_token)
+        ):
+            raise RequestRejected()
+        return session
+
+    @app.get("/api/v1/me/friends")
+    def my_friends(
+        session: Annotated[SessionInfo, Depends(require_friends_session)],
+    ) -> list[PlayerReference]:
+        with engine.connect() as connection:
+            require_current_schema(connection)
+            return [
+                item.player
+                for item in list_relationships(connection, session.user.id, accepted=True)
+            ]
+
+    @app.get("/api/v1/me/friend-requests")
+    def my_friend_requests(
+        session: Annotated[SessionInfo, Depends(require_friends_session)],
+    ) -> list[FriendRequest]:
+        with engine.connect() as connection:
+            require_current_schema(connection)
+            return list_relationships(connection, session.user.id, accepted=False)
+
+    @app.post("/api/v1/me/friend-requests", status_code=201)
+    def request_friendship(
+        command: FindPlayer,
+        session: Annotated[SessionInfo, Depends(require_friends_write)],
+    ) -> FriendRequest:
+        with engine.begin() as connection:
+            require_current_schema(connection)
+            recipient = find_player(connection, command.nickname)
+            return send_friend_request(connection, session.user.id, recipient)
+
+    @app.post("/api/v1/me/friend-requests/{request_id}/decision", status_code=204)
+    def decide_friendship(
+        request_id: UUID,
+        command: FriendDecision,
+        session: Annotated[SessionInfo, Depends(require_friends_write)],
+    ) -> Response:
+        with engine.begin() as connection:
+            require_current_schema(connection)
+            decide_friend_request(connection, request_id, session.user.id, command)
+        return Response(status_code=204)
+
     @app.post(
         "/internal/v1/accounts/lookup",
-        response_model=AccountReference,
         dependencies=[Depends(require_service)],
         include_in_schema=False,
     )
-    def lookup_account(lookup: AccountLookup) -> AccountReference | JSONResponse:
+    def lookup_account(lookup: FindPlayer) -> PlayerReference:
         with engine.connect() as connection:
             require_current_schema(connection)
-            row = (
-                connection.execute(
-                    select(users.c.id, users.c.display_name).where(users.c.email == lookup.email)
-                )
-                .mappings()
-                .one_or_none()
-            )
-        if row is None:
-            error = ErrorResponse(
-                code="account_not_found",
-                message="Аккаунт с этой почтой не найден.",
-                details={},
-                request_id=str(uuid4()),
-            )
-            return JSONResponse(status_code=404, content=error.model_dump())
-        return AccountReference.model_validate(row)
+            return find_player(connection, lookup.nickname)
 
     return app

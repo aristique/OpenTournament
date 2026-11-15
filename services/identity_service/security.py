@@ -88,10 +88,16 @@ def require_origin(request: Request, allowed: tuple[Origin, ...]) -> None:
         raise RequestRejected()
 
 
+def require_json_write(request: Request, allowed: tuple[Origin, ...]) -> None:
+    require_origin(request, allowed)
+    content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if content_type != "application/json":
+        raise RequestRejected()
+
+
 def require_public_write(
     request: Request, allowed: tuple[Origin, ...], protection: str | None
 ) -> None:
-    require_origin(request, allowed)
-    content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
-    if protection != "1" or content_type != "application/json":
+    require_json_write(request, allowed)
+    if protection != "1":
         raise RequestRejected()

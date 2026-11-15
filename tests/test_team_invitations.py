@@ -24,7 +24,7 @@ def player(stack: ComposeStack, name: str) -> Iterator[tuple[Client, str, str]]:
         session = client.post("/api/v1/auth/login", json=credentials)
         assert session.status_code == 200
         client.headers["X-CSRF-Token"] = session.json()["csrf_token"]
-        yield client, email, registered.json()["id"]
+        yield client, registered.json()["nickname"], registered.json()["id"]
 
 
 def create_team(client: Client, game: str = "cs2") -> str:
@@ -36,17 +36,17 @@ def create_team(client: Client, game: str = "cs2") -> str:
 def test_captain_sends_invitation_and_recipient_sees_it(stack: ComposeStack) -> None:
     with (
         player(stack, "Captain") as (captain, _, _),
-        player(stack, "Player") as (recipient, email, _),
+        player(stack, "Player") as (recipient, nickname, _),
     ):
         team_id = create_team(captain)
         path = f"/api/v1/teams/{team_id}/invitations"
-        sent = captain.post(path, json={"email": email.upper()})
+        sent = captain.post(path, json={"nickname": nickname.upper()})
         assert sent.status_code == 201
         invitation = sent.json()
         assert invitation["status"] == "pending"
         assert invitation["team_name"] == "Night Shift"
         assert invitation["recipient_name"] == "Player"
-        assert email not in sent.text
+        assert "email" not in invitation
         assert captain.get(path).json() == [invitation]
         inbox = recipient.get("/api/v1/me/invitations")
         assert inbox.status_code == 200
@@ -54,8 +54,8 @@ def test_captain_sends_invitation_and_recipient_sees_it(stack: ComposeStack) -> 
         assert inbox.headers["cache-control"] == "no-store"
 
 
-def send(client: Client, team: str, email: str) -> str:
-    response = client.post(f"/api/v1/teams/{team}/invitations", json={"email": email})
+def send(client: Client, team: str, nickname: str) -> str:
+    response = client.post(f"/api/v1/teams/{team}/invitations", json={"nickname": nickname})
     assert response.status_code == 201
     return str(response.json()["id"])
 
@@ -67,11 +67,11 @@ def decision_url(invitation: str) -> str:
 def test_only_recipient_can_accept_and_repeated_accept_is_safe(stack: ComposeStack) -> None:
     with (
         player(stack, "Captain") as (captain, _, captain_id),
-        player(stack, "Player") as (recipient, email, recipient_id),
+        player(stack, "Player") as (recipient, nickname, recipient_id),
         player(stack, "Stranger") as (stranger, _, _),
     ):
         team_id = create_team(captain)
-        invitation_id = send(captain, team_id, email)
+        invitation_id = send(captain, team_id, nickname)
         url = decision_url(invitation_id)
         assert stranger.get("/api/v1/me/invitations").json() == []
         assert stranger.post(url, json={"decision": "accept"}).status_code == 404
@@ -89,7 +89,7 @@ def test_only_recipient_can_accept_and_repeated_accept_is_safe(stack: ComposeSta
         assert recipient.get("/api/v1/me/invitations").json() == []
         card = stranger.get(f"/api/v1/teams/{team_id}")
         assert set(card.json()["member_ids"]) == {captain_id, recipient_id}
-        assert email not in card.text
+        assert "email" not in card.text
         assert recipient.get("/api/v1/me/teams").json() == [card.json()]
 
 
@@ -98,17 +98,17 @@ def test_only_captain_can_send_and_declined_invitation_never_adds_player(
 ) -> None:
     with (
         player(stack, "Captain") as (captain, _, captain_id),
-        player(stack, "Player") as (recipient, email, _),
+        player(stack, "Player") as (recipient, nickname, _),
     ):
         team_id = create_team(captain)
         path = f"/api/v1/teams/{team_id}/invitations"
         assert recipient.get(path).status_code == 403
-        assert recipient.post(path, json={"email": email}).status_code == 403
-        response = captain.post(path, json={"email": "absent@example.com"})
+        assert recipient.post(path, json={"nickname": nickname}).status_code == 403
+        response = captain.post(path, json={"nickname": "absent_player"})
         assert response.status_code == 404
         assert response.json()["code"] == "account_not_found"
-        invitation = send(captain, team_id, email)
-        assert send(captain, team_id, email) == invitation
+        invitation = send(captain, team_id, nickname)
+        assert send(captain, team_id, nickname) == invitation
         assert len(captain.get(path).json()) == 1
         declined = recipient.post(decision_url(invitation), json={"decision": "decline"})
         assert declined.status_code == 200
@@ -127,8 +127,8 @@ def test_last_roster_place_can_only_be_accepted_once(stack: ComposeStack) -> Non
         team = create_team(captain)
         contenders = []
         for index in range(5):
-            client, email, _ = players.enter_context(player(stack, f"Player {index}"))
-            url = decision_url(send(captain, team, email))
+            client, nickname, _ = players.enter_context(player(stack, f"Player {index}"))
+            url = decision_url(send(captain, team, nickname))
             if index < 3:
                 assert client.post(url, json={"decision": "accept"}).status_code == 200
             else:
@@ -152,10 +152,10 @@ def test_last_roster_place_can_only_be_accepted_once(stack: ComposeStack) -> Non
 def test_accept_rechecks_membership_when_player_joins_another_team(stack: ComposeStack) -> None:
     with (
         player(stack, "Captain") as (captain, _, _),
-        player(stack, "Player") as (recipient, email, recipient_id),
+        player(stack, "Player") as (recipient, nickname, recipient_id),
     ):
         team = create_team(captain)
-        invitation = send(captain, team, email)
+        invitation = send(captain, team, nickname)
         other = create_team(recipient)
         conflict = recipient.post(decision_url(invitation), json={"decision": "accept"})
         assert conflict.status_code == 409
@@ -172,10 +172,10 @@ def test_simultaneous_accepts_cannot_join_two_teams_for_the_same_game(stack: Com
     with (
         player(stack, "First captain") as (first, _, _),
         player(stack, "Second captain") as (second, _, _),
-        player(stack, "Player") as (recipient, email, _),
+        player(stack, "Player") as (recipient, nickname, _),
     ):
         teams = [create_team(first), create_team(second)]
-        invitations = [send(first, teams[0], email), send(second, teams[1], email)]
+        invitations = [send(first, teams[0], nickname), send(second, teams[1], nickname)]
         gate = Barrier(2, timeout=5)
 
         def accept(invitation: str) -> tuple[int, str | None]:

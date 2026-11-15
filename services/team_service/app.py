@@ -20,7 +20,7 @@ from starlette.exceptions import HTTPException
 from starlette.middleware.base import RequestResponseEndpoint
 
 from services.common.browser_security import configured_origins, source_is_allowed
-from services.common.email_address import EmailAddress
+from services.common.nickname import Nickname
 from services.team_service.database import (
     SchemaNotReadyError,
     database_url,
@@ -61,7 +61,7 @@ class Team(BaseModel):
 
 class InvitePlayer(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    email: EmailAddress
+    nickname: Nickname
 
 
 class InvitationDecision(BaseModel):
@@ -150,7 +150,8 @@ def create_app() -> FastAPI:
             location = error["loc"]
             field = (
                 str(location[1])
-                if len(location) > 1 and location[1] in {"name", "game_code", "email", "decision"}
+                if len(location) > 1
+                and location[1] in {"name", "game_code", "nickname", "decision"}
                 else "body"
             )
             details[field] = "Неверное значение."
@@ -350,7 +351,7 @@ def create_app() -> FastAPI:
         with engine.connect() as connection:
             require_current_schema(connection)
             require_captain(connection, team_id, person.user_id)
-        recipient = identity.account(command.email, service_token)
+        recipient = identity.account(command.nickname, service_token)
         with engine.begin() as connection:
             require_current_schema(connection)
             team = require_captain(connection, team_id, person.user_id, lock=True)

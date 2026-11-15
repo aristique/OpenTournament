@@ -17,7 +17,13 @@ def test_registration_creates_account_without_exposing_credentials(identity_clie
     assert response.status_code == 201
     account = response.json()
     assert UUID(account["id"]).version == 4
-    assert account == {"id": account["id"], "email": login, "display_name": "Ника"}
+    assert account["nickname"].startswith("player_")
+    assert account == {
+        "id": account["id"],
+        "email": login,
+        "display_name": "Ника",
+        "nickname": account["nickname"],
+    }
     assert "set-cookie" not in response.headers
 
 

@@ -102,14 +102,14 @@ class ServiceClient:
             503, "dependency_unavailable", "Сервис учётных записей временно недоступен."
         )
 
-    def account(self, email: str, service_token: str) -> AccountReference:
+    def account(self, nickname: str, service_token: str) -> AccountReference:
         status, body = self.request(
             "/internal/v1/accounts/lookup",
-            data=json.dumps({"email": email}).encode(),
+            data=json.dumps({"nickname": nickname}).encode(),
             headers={"Content-Type": "application/json", "X-Service-Token": service_token},
         )
         if status == 404 and error_code(body) == "account_not_found":
-            raise TeamError(404, "account_not_found", "Аккаунт с этой почтой не найден.")
+            raise TeamError(404, "account_not_found", "Игрок с таким никнеймом не найден.")
         if status == 200:
             try:
                 return AccountReference.model_validate_json(body)

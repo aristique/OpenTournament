@@ -22,6 +22,7 @@ let sessionVersion = 0;
 let cardVersion = 0;
 let inboxVersion = 0;
 let sentVersion = 0;
+let friendsVersion = 0;
 let noticeAction = null;
 let toastTimeout;
 
@@ -97,6 +98,13 @@ function setSession(session) {
     state.teamsStatus = "idle";
     state.filter = "all";
     $("inbox-list").replaceChildren();
+    $("friend-list").replaceChildren();
+    $("friend-request-list").replaceChildren();
+    $("friend-requests").hidden = true;
+    $("friends-empty").hidden = true;
+    $("friends-message").textContent = "";
+    $("friend-form").reset();
+    $("friend-form").querySelector("button").disabled = false;
     resetSentInvitations();
   }
   renderAccount();
@@ -104,7 +112,12 @@ function setSession(session) {
   renderFilters();
   renderGames();
   $("inbox").hidden = !session;
-  if (session && location.pathname === "/") loadInbox();
+  $("friends-panel").hidden = !session;
+  $("own-nickname").textContent = session?.user.nickname || "";
+  if (session && location.pathname === "/") {
+    loadInbox();
+    loadFriends();
+  }
   if (state.card) renderCard(state.card);
 }
 
@@ -307,7 +320,7 @@ async function submitAuth(event) {
   const errors = {};
   if (!email || textLength(email) > 254 || $("auth-email").validity.typeMismatch || !email.split("@")[1]?.includes(".")) errors.email = "Введи адрес почты, например you@example.com.";
   if (!password || textLength(password) > 128 || (authMode === "register" && textLength(password) < 6)) errors.password = authMode === "register" ? "Нужно от 6 до 128 символов." : "Введи пароль.";
-  if (authMode === "register" && (textLength(displayName) < 2 || textLength(displayName) > 50)) errors.display_name = "Нужно от 2 до 50 символов.";
+  if (authMode === "register" && !isNickname(displayName)) errors.display_name = "От 2 до 32 символов: буквы, цифры, дефис или подчёркивание.";
   fieldErrors(form, errors);
   formMessage("auth-message");
   if (Object.keys(errors).length) return;
@@ -316,7 +329,7 @@ async function submitAuth(event) {
   busy(form, true, registering ? "Создаём аккаунт…" : "Входим…");
   try {
     if (registering) {
-      await request("/api/v1/auth/register", { method: "POST", protection: true, body: { email, password, display_name: displayName } });
+      await request("/api/v1/auth/register", { method: "POST", protection: true, body: { email, password, display_name: displayName, nickname: displayName } });
       accountCreated = true;
     }
     const session = await request("/api/v1/auth/login", { method: "POST", protection: true, body: { email, password } });
@@ -335,7 +348,9 @@ async function submitAuth(event) {
       setAuthMode("login");
       formMessage("auth-message", "Аккаунт создан. Войти автоматически не получилось — введи пароль и попробуй войти.", true);
     } else {
-      formMessage("auth-message", error.code === "email_taken" ? "Эта почта уже используется. Войди в свой аккаунт." : error.message);
+      if (error.code === "nickname_taken" || error.details?.nickname) {
+        fieldErrors(form, { display_name: error.code === "nickname_taken" ? "Этот никнейм уже занят." : "Проверь никнейм." });
+      } else formMessage("auth-message", error.code === "email_taken" ? "Эта почта уже используется. Войди в свой аккаунт." : error.message);
     }
   } finally {
     busy(form, false, authMode === "register" ? "Создать аккаунт" : "Войти");
@@ -550,12 +565,107 @@ function invitationRow(title, subtitle, actions) {
   return row;
 }
 
-function onInvitationError(error, messageId) {
+function onPrivateActionError(error, messageId) {
   if (error.status === 401) {
     setSession(null);
     notice("Сессия завершилась. Войди снова, чтобы продолжить.", () => openAuth("login"));
   } else {
     $(messageId).textContent = error.message;
+  }
+}
+
+function isNickname(value) {
+  const normalized = value.normalize("NFKC");
+  const length = textLength(normalized);
+  return length >= 2 && length <= 32
+    && /^[\p{L}\p{N}_-]+$/u.test(normalized) && /[\p{L}\p{N}]/u.test(normalized);
+}
+
+function playerRow(player, subtitle, actions) {
+  const nick = player.nickname;
+  const name = player.display_name;
+  const title = node("strong", "", name === nick ? nick : `${name} · ${nick}`);
+  return invitationRow(title, subtitle, actions);
+}
+
+function friendRequestRow(item) {
+  if (item.direction === "outgoing") return playerRow(item.player, "Ожидает ответа");
+  const actions = node("div", "invitation-actions");
+  for (const [decision, text, style] of [
+    ["accept", "Принять", "primary"], ["decline", "Отклонить", "outline"],
+  ]) {
+    const button = node("button", `button button-${style} button-small`, text);
+    button.addEventListener("click", () => answerFriendRequest(item, decision, actions));
+    actions.append(button);
+  }
+  return playerRow(item.player, "Входящий запрос", actions);
+}
+
+async function loadFriends(feedback = "") {
+  const session = state.session;
+  if (!session) return;
+  const version = ++friendsVersion;
+  $("friends-message").textContent = "Загружаем друзей…";
+  try {
+    const [friends, requests] = await Promise.all([
+      request("/api/v1/me/friends"), request("/api/v1/me/friend-requests"),
+    ]);
+    if (state.session !== session || friendsVersion !== version) return;
+    $("friend-list").replaceChildren(...friends.map((friend) => playerRow(friend, "")));
+    $("friend-request-list").replaceChildren(...requests.map(friendRequestRow));
+    $("friend-requests").hidden = requests.length === 0;
+    $("friends-empty").hidden = friends.length > 0;
+    $("friends-message").textContent = feedback;
+  } catch (error) {
+    if (state.session === session && friendsVersion === version) {
+      onPrivateActionError(error, "friends-message");
+    }
+  }
+}
+
+async function addFriend(event) {
+  event.preventDefault();
+  const session = state.session;
+  const button = event.currentTarget.querySelector("button");
+  if (!session || button.disabled) return;
+  const input = $("friend-nickname");
+  const nickname = input.value.trim();
+  if (!isNickname(nickname)) {
+    $("friends-message").textContent = "Введи никнейм игрока.";
+    return;
+  }
+  button.disabled = true;
+  try {
+    await request("/api/v1/me/friend-requests", {
+      method: "POST", csrf: session.csrf_token, body: { nickname },
+    });
+    if (state.session !== session) return;
+    if (input.value.trim() === nickname) input.value = "";
+    await loadFriends("Запрос отправлен.");
+  } catch (error) {
+    if (state.session === session) onPrivateActionError(error, "friends-message");
+  } finally {
+    if (state.session === session) button.disabled = false;
+  }
+}
+
+async function answerFriendRequest(item, decision, actions) {
+  const session = state.session;
+  if (!session) return;
+  for (const button of actions.children) button.disabled = true;
+  try {
+    await request(`/api/v1/me/friend-requests/${item.id}/decision`, {
+      method: "POST", csrf: session.csrf_token, body: { decision },
+    });
+    if (state.session !== session) return;
+    await loadFriends(decision === "accept" ? "Друг добавлен." : "Запрос отклонён.");
+  } catch (error) {
+    if (state.session !== session) return;
+    if (error.status === 404 || error.code === "already_friends") {
+      await loadFriends("Запрос уже обработан.");
+    } else onPrivateActionError(error, "friends-message");
+  } finally {
+    for (const button of actions.children) button.disabled = false;
   }
 }
 
@@ -582,7 +692,7 @@ async function loadInbox(feedback = "") {
     $("inbox-message").textContent = feedback || (invitations.length ? "" : "Нет новых приглашений.");
   } catch (error) {
     if (state.session !== session || version !== inboxVersion) return;
-    onInvitationError(error, "inbox-message");
+    onPrivateActionError(error, "inbox-message");
   }
 }
 
@@ -602,7 +712,7 @@ async function answerInvitation(invitation, decision, actions) {
     if (state.session !== session) return;
     if (error.code === "invitation_resolved" || error.code === "invitation_not_found") {
       await loadInbox("Приглашение уже обработано или недоступно.");
-    } else onInvitationError(error, "inbox-message");
+    } else onPrivateActionError(error, "inbox-message");
   } finally {
     for (const button of actions.children) button.disabled = false;
   }
@@ -615,6 +725,7 @@ function resetSentInvitations() {
   $("sent-message").textContent = "";
   $("invite-message").textContent = "";
   $("invite-form").reset();
+  renderFriendPicker([], "Загружаем друзей…");
   $("invite-form").querySelector("button").disabled = false;
 }
 
@@ -623,6 +734,7 @@ async function loadSentInvitations() {
   const session = state.session;
   if (!team || team.captain_id !== session?.user.id) return;
   const version = ++sentVersion;
+  loadFriendPicker(team, session, version);
   $("sent-message").textContent = "Загружаем приглашения…";
   try {
     const invitations = await request(`/api/v1/teams/${team.id}/invitations`);
@@ -634,7 +746,31 @@ async function loadSentInvitations() {
     $("sent-message").textContent = invitations.length ? "" : "Приглашений пока нет.";
   } catch (error) {
     if (state.card !== team || state.session !== session || version !== sentVersion) return;
-    onInvitationError(error, "sent-message");
+    onPrivateActionError(error, "sent-message");
+  }
+}
+
+function renderFriendPicker(friends, placeholder) {
+  const select = $("invite-friend");
+  const selected = select.value;
+  select.replaceChildren(new Option(placeholder, ""), ...friends.map((friend) =>
+    new Option(friend.display_name === friend.nickname
+      ? friend.nickname : `${friend.display_name} · ${friend.nickname}`, friend.nickname)
+  ));
+  select.value = friends.some((friend) => friend.nickname === selected) ? selected : "";
+  select.disabled = friends.length === 0;
+}
+
+async function loadFriendPicker(team, session, version) {
+  try {
+    const friends = await request("/api/v1/me/friends");
+    if (state.card === team && state.session === session && version === sentVersion) {
+      renderFriendPicker(friends, friends.length ? "Выбрать из списка" : "Друзей пока нет");
+    }
+  } catch (error) {
+    if (state.card !== team || state.session !== session || version !== sentVersion) return;
+    renderFriendPicker([], "Не удалось загрузить друзей");
+    if (error.status === 401) onPrivateActionError(error, "invite-message");
   }
 }
 
@@ -644,20 +780,27 @@ async function invitePlayer(event) {
   const session = state.session;
   const button = event.currentTarget.querySelector("button");
   if (!team || team.captain_id !== session?.user.id || button.disabled) return;
-  const input = $("invite-email");
-  const email = input.value.trim();
+  const input = $("invite-nickname");
+  const nickname = input.value.trim();
+  if (!isNickname(nickname)) {
+    $("invite-message").textContent = "Введи никнейм игрока или выбери друга.";
+    return;
+  }
   button.disabled = true;
   $("invite-message").textContent = "";
   try {
     await request(`/api/v1/teams/${team.id}/invitations`, {
-      method: "POST", csrf: session.csrf_token, body: { email },
+      method: "POST", csrf: session.csrf_token, body: { nickname },
     });
     if (state.card !== team || state.session !== session) return;
-    if (input.value.trim() === email) input.value = "";
+    if (input.value.trim() === nickname) {
+      input.value = "";
+      $("invite-friend").value = "";
+    }
     $("invite-message").textContent = "Приглашение отправлено.";
     await loadSentInvitations();
   } catch (error) {
-    if (state.card === team && state.session === session) onInvitationError(error, "invite-message");
+    if (state.card === team && state.session === session) onPrivateActionError(error, "invite-message");
   } finally {
     if (state.card === team && state.session === session) button.disabled = false;
   }
@@ -769,7 +912,10 @@ function renderRoute() {
   $("topbar-section").textContent = match ? "Команда / Состав" : (path === "/games" ? "Каталог дисциплин" : "Командная площадка");
   document.title = `${path === "/games" ? "Игры" : "Мои команды"} — OpenTournament`;
   if (match) loadCard(match[1]);
-  if (path === "/") loadInbox();
+  if (path === "/") {
+    loadInbox();
+    loadFriends();
+  }
 }
 
 function go(path) {
@@ -803,6 +949,12 @@ $("card-retry").addEventListener("click", renderRoute);
 $("inbox-refresh").addEventListener("click", () => loadInbox());
 $("sent-refresh").addEventListener("click", () => loadSentInvitations());
 $("invite-form").addEventListener("submit", invitePlayer);
+$("invite-friend").addEventListener("change", () => {
+  $("invite-nickname").value = $("invite-friend").value;
+});
+$("invite-nickname").addEventListener("input", () => { $("invite-friend").value = ""; });
+$("friends-refresh").addEventListener("click", () => loadFriends());
+$("friend-form").addEventListener("submit", addFriend);
 $("password-toggle").addEventListener("click", () => {
   const showing = $("auth-password").type === "password";
   $("auth-password").type = showing ? "text" : "password";

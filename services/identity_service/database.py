@@ -1,9 +1,12 @@
 import os
 
 from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
     Column,
     DateTime,
     ForeignKey,
+    Index,
     MetaData,
     String,
     Table,
@@ -15,7 +18,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.engine import URL, Connection
 
-CURRENT_SCHEMA_REVISION = "0004_email_auth"
+CURRENT_SCHEMA_REVISION = "0006_friendships"
 
 
 class SchemaNotReadyError(RuntimeError):
@@ -32,9 +35,11 @@ users = Table(
     Column("login", String(32), nullable=True),
     Column("email", String(254), nullable=True),
     Column("display_name", String(50), nullable=False),
+    Column("nickname", String(32), nullable=False),
     Column("password_hash", Text, nullable=False),
     UniqueConstraint("login", name="uq_users_login"),
     UniqueConstraint("email", name="uq_users_email"),
+    UniqueConstraint("nickname", name="uq_users_nickname"),
 )
 
 sessions = Table(
@@ -46,6 +51,26 @@ sessions = Table(
     Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
     Column("expires_at", DateTime(timezone=True), nullable=False),
     Column("revoked_at", DateTime(timezone=True), nullable=True),
+)
+
+friendships = Table(
+    "friendships",
+    metadata,
+    Column("id", Uuid, primary_key=True),
+    Column(
+        "requester_id", Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    ),
+    Column(
+        "recipient_id", Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    ),
+    Column("accepted", Boolean, nullable=False),
+    CheckConstraint("requester_id <> recipient_id", name="ck_friendships_different_players"),
+)
+Index(
+    "uq_friendships_pair",
+    func.least(friendships.c.requester_id, friendships.c.recipient_id),
+    func.greatest(friendships.c.requester_id, friendships.c.recipient_id),
+    unique=True,
 )
 
 

@@ -1785,7 +1785,7 @@ input[aria-invalid=true] {
 .invitation-panel h2 {
   font-size:16px
 }
-.invitation-heading,.invitation-row,#invite-form,.invitation-actions {
+.invitation-heading,.invitation-row,#invite-form,#friend-form,.invitation-actions {
   display:flex;
   align-items:center;
   gap:12px;
@@ -1797,13 +1797,30 @@ input[aria-invalid=true] {
 .invitation-panel > p {
   margin-top:8px
 }
-#invite-form {
+#invite-form,#friend-form {
   align-items:flex-end;
   margin:12px 0
 }
-#invite-form .field {
-  flex:1 1 210px;
+#invite-form .field,#friend-form .field {
+  flex:1 1 185px;
   margin:0
+}
+#invite-friend {
+  width:100%;
+  min-height:44px;
+  padding:10px 12px;
+  background:#101724;
+  color:#eef2fc;
+  border:1px solid #3a4964;
+  border-radius:5px;
+  font:inherit
+}
+#invite-friend:disabled {
+  color:var(--muted)
+}
+#friends-panel h3 {
+  margin:16px 0 5px;
+  font-size:13px
 }
 .invitation-list {
   margin:0;

@@ -14,7 +14,12 @@ def test_email_registration_and_login_accept_six_character_password(
     )
     assert registered.status_code == 201
     account = registered.json()
-    assert account == {"id": account["id"], "email": email, "display_name": "Капитан"}
+    assert account == {
+        "id": account["id"],
+        "email": email,
+        "display_name": "Капитан",
+        "nickname": account["nickname"],
+    }
     logged = identity_client.post(
         "/api/v1/auth/login", json={"email": f" {email.upper()} ", "password": "abcdef"}
     )
