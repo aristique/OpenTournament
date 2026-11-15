@@ -1785,7 +1785,7 @@ input[aria-invalid=true] {
 .invitation-panel h2 {
   font-size:16px
 }
-.invitation-heading,.invitation-row,#invite-form,#friend-form,.invitation-actions {
+.invitation-heading,.invitation-row,#friend-form,.invitation-actions {
   display:flex;
   align-items:center;
   gap:12px;
@@ -1797,26 +1797,132 @@ input[aria-invalid=true] {
 .invitation-panel > p {
   margin-top:8px
 }
-#invite-form,#friend-form {
+#friend-form {
   align-items:flex-end;
   margin:12px 0
 }
-#invite-form .field,#friend-form .field {
+#friend-form .field {
   flex:1 1 185px;
   margin:0
 }
-#invite-friend {
-  width:100%;
-  min-height:44px;
-  padding:10px 12px;
-  background:#101724;
-  color:#eef2fc;
-  border:1px solid #3a4964;
-  border-radius:5px;
-  font:inherit
+#invite-form {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto;
+  align-items:end;
+  gap:8px;
+  margin-top:16px
 }
-#invite-friend:disabled {
-  color:var(--muted)
+#invite-form .field {
+  margin:0
+}
+#invite-form .button {
+  min-height:44px;
+  padding-inline:12px
+}
+.invite-friends {
+  margin-top:18px
+}
+.invite-friends h3,.sent-history summary {
+  font-size:13px;
+  font-weight:700
+}
+#invite-friends-message:not(:empty) {
+  margin-top:8px
+}
+.invite-friend-list {
+  max-height:260px;
+  overflow-y:auto;
+  overscroll-behavior:contain;
+  scrollbar-width:thin;
+  scrollbar-color:#465575 #101724;
+  background:#101724;
+  border:1px solid #2b3548;
+  border-radius:6px
+}
+.invite-friends .invite-friend-list {
+  margin-top:8px
+}
+.invite-friend-list:focus-visible {
+  outline:2px solid #b9c0ff;
+  outline-offset:2px
+}
+.friend-invite-row {
+  display:grid;
+  grid-template-columns:auto minmax(0,1fr) auto;
+  align-items:center;
+  gap:10px;
+  padding:7px 9px
+}
+.friend-invite-row + .friend-invite-row {
+  border-top:1px solid #293348
+}
+.friend-invite-avatar {
+  display:grid;
+  place-items:center;
+  width:34px;
+  height:34px;
+  border-radius:5px;
+  background:#252f4c;
+  color:#d7e1ff;
+  font-size:12px;
+  font-weight:700
+}
+.friend-invite-profile {
+  display:grid;
+  gap:2px;
+  font-size:13px;
+  overflow-wrap:anywhere
+}
+.friend-invite-action {
+  position:relative;
+  width:36px;
+  height:36px;
+  border:1px solid #4f6190;
+  border-radius:6px;
+  background:#232f50;
+  color:#d5dfff;
+  transition:background .22s ease,border-color .22s ease,color .22s ease,opacity .22s ease
+}
+.friend-invite-action:enabled:hover {
+  background:#34446d;
+  color:#fff
+}
+.friend-invite-action.is-invited {
+  background:#252a34;
+  border-color:#414753;
+  color:#9ba3b2;
+  opacity:1
+}
+.friend-invite-action .icon {
+  position:absolute;
+  left:8px;
+  top:8px;
+  width:18px;
+  height:18px;
+  transition:opacity .22s ease,transform .22s ease
+}
+.friend-invite-action .invite-action-check {
+  opacity:0;
+  transform:scale(.6)
+}
+.friend-invite-action.is-invited .invite-action-plus {
+  opacity:0;
+  transform:rotate(45deg) scale(.6)
+}
+.friend-invite-action.is-invited .invite-action-check {
+  opacity:1;
+  transform:scale(1)
+}
+.sent-history {
+  margin-top:16px
+}
+.sent-history summary {
+  width:fit-content;
+  cursor:pointer;
+  color:#b9c7e2
+}
+.sent-history p:not(:empty) {
+  margin-top:8px
 }
 #friends-panel h3 {
   margin:16px 0 5px;

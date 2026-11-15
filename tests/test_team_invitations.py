@@ -36,7 +36,7 @@ def create_team(client: Client, game: str = "cs2") -> str:
 def test_captain_sends_invitation_and_recipient_sees_it(stack: ComposeStack) -> None:
     with (
         player(stack, "Captain") as (captain, _, _),
-        player(stack, "Player") as (recipient, nickname, _),
+        player(stack, "Player") as (recipient, nickname, recipient_id),
     ):
         team_id = create_team(captain)
         path = f"/api/v1/teams/{team_id}/invitations"
@@ -46,6 +46,7 @@ def test_captain_sends_invitation_and_recipient_sees_it(stack: ComposeStack) -> 
         assert invitation["status"] == "pending"
         assert invitation["team_name"] == "Night Shift"
         assert invitation["recipient_name"] == "Player"
+        assert invitation["recipient_id"] == recipient_id
         assert "email" not in invitation
         assert captain.get(path).json() == [invitation]
         inbox = recipient.get("/api/v1/me/invitations")

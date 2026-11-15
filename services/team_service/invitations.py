@@ -17,6 +17,7 @@ class Invitation(BaseModel):
     team_id: UUID
     team_name: str
     game_code: str
+    recipient_id: UUID
     recipient_name: str
     status: Literal["pending", "accepted", "declined"]
 
@@ -35,12 +36,13 @@ def require_captain(
     return team
 
 
-def invitation_view() -> Select[tuple[UUID, UUID, str, str, str, str]]:
+def invitation_view() -> Select[tuple[UUID, UUID, str, str, UUID, str, str]]:
     return select(
         invitations.c.id,
         invitations.c.team_id,
         teams.c.name.label("team_name"),
         teams.c.game_code,
+        invitations.c.recipient_id,
         invitations.c.recipient_name,
         invitations.c.status,
     ).select_from(invitations.join(teams))
@@ -104,6 +106,7 @@ def send_invitation(
         team_id=team_id,
         team_name=team["name"],
         game_code=team["game_code"],
+        recipient_id=recipient.id,
         recipient_name=recipient.display_name,
         status="pending",
     )

@@ -73,12 +73,19 @@
       <div class="invitation-heading"><h2 id="sent-title">Приглашения команды</h2><button id="sent-refresh" type="button" class="button button-outline button-small">Обновить</button></div>
       <form id="invite-form" method="post">
         <div class="field"><label for="invite-nickname">Никнейм игрока</label><input id="invite-nickname" name="nickname" required maxlength="64" autocapitalize="none" spellcheck="false" placeholder="night_shift" aria-describedby="invite-message"></div>
-        <div class="field"><label for="invite-friend">Или выбери друга</label><select id="invite-friend" disabled><option value="">Загружаем друзей…</option></select></div>
         <button type="submit" class="button button-primary">Пригласить</button>
       </form>
       <p id="invite-message" class="muted small" role="status"></p>
-      <p id="sent-message" class="muted small" role="status"></p>
-      <ul id="sent-list" class="invitation-list"></ul>
+      <section class="invite-friends" aria-labelledby="invite-friends-title">
+        <h3 id="invite-friends-title">Друзья</h3>
+        <p id="invite-friends-message" class="muted small" role="status"></p>
+        <ul id="invite-friend-list" class="invitation-list invite-friend-list" aria-labelledby="invite-friends-title" tabindex="0" hidden></ul>
+      </section>
+      <details class="sent-history">
+        <summary>Отправленные приглашения</summary>
+        <p id="sent-message" class="muted small" role="status"></p>
+        <ul id="sent-list" class="invitation-list"></ul>
+      </details>
     </section></div></section>
     <footer class="page-footer"><span>OPEN<span class="brand-light">TOURNAMENT</span></span><span>Командная игра начинается с тебя.</span></footer>
   </main>

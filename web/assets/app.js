@@ -22,6 +22,10 @@ let sessionVersion = 0;
 let cardVersion = 0;
 let inboxVersion = 0;
 let sentVersion = 0;
+let inviteFriendsVersion = 0;
+const friendInviteButtons = new Map();
+const friendInvitesInFlight = new Set();
+let sentInvitations = [];
 let friendsVersion = 0;
 let noticeAction = null;
 let toastTimeout;
@@ -720,12 +724,18 @@ async function answerInvitation(invitation, decision, actions) {
 
 function resetSentInvitations() {
   sentVersion += 1;
+  inviteFriendsVersion += 1;
+  sentInvitations = [];
+  friendInviteButtons.clear();
+  friendInvitesInFlight.clear();
   $("sent-invitations").hidden = true;
   $("sent-list").replaceChildren();
+  $("invite-friend-list").replaceChildren();
+  $("invite-friend-list").hidden = true;
+  $("invite-friends-message").textContent = "";
   $("sent-message").textContent = "";
   $("invite-message").textContent = "";
   $("invite-form").reset();
-  renderFriendPicker([], "Загружаем друзей…");
   $("invite-form").querySelector("button").disabled = false;
 }
 
@@ -734,11 +744,12 @@ async function loadSentInvitations() {
   const session = state.session;
   if (!team || team.captain_id !== session?.user.id) return;
   const version = ++sentVersion;
-  loadFriendPicker(team, session, version);
   $("sent-message").textContent = "Загружаем приглашения…";
   try {
     const invitations = await request(`/api/v1/teams/${team.id}/invitations`);
     if (state.card !== team || state.session !== session || version !== sentVersion) return;
+    sentInvitations = invitations;
+    updateFriendInviteButtons();
     const labels = { pending: "Ожидает ответа", accepted: "Принято", declined: "Отклонено" };
     $("sent-list").replaceChildren(...invitations.map((invitation) =>
       invitationRow(node("strong", "", invitation.recipient_name), labels[invitation.status])
@@ -750,28 +761,106 @@ async function loadSentInvitations() {
   }
 }
 
-function renderFriendPicker(friends, placeholder) {
-  const select = $("invite-friend");
-  const selected = select.value;
-  select.replaceChildren(new Option(placeholder, ""), ...friends.map((friend) =>
-    new Option(friend.display_name === friend.nickname
-      ? friend.nickname : `${friend.display_name} · ${friend.nickname}`, friend.nickname)
-  ));
-  select.value = friends.some((friend) => friend.nickname === selected) ? selected : "";
-  select.disabled = friends.length === 0;
+function updateFriendInviteButtons() {
+  const members = new Set(state.card?.member_ids);
+  const invited = new Set();
+  for (const invitation of sentInvitations) {
+    if (invitation.status === "accepted") members.add(invitation.recipient_id);
+    if (invitation.status === "pending") invited.add(invitation.recipient_id);
+  }
+  for (const [id, { button, nickname }] of friendInviteButtons) {
+    const pending = friendInvitesInFlight.has(id);
+    const status = members.has(id) ? "В команде" : invited.has(id) ? "Приглашение отправлено" : "";
+    const label = status ? `${nickname}: ${status}`
+      : pending ? `Приглашаем ${nickname}` : `Пригласить ${nickname}`;
+    button.classList.toggle("is-invited", Boolean(status));
+    button.disabled = Boolean(status) || pending;
+    button.title = label;
+    button.setAttribute("aria-label", label);
+  }
 }
 
-async function loadFriendPicker(team, session, version) {
+function renderInviteFriends(friends) {
+  friendInviteButtons.clear();
+  const list = $("invite-friend-list");
+  list.replaceChildren(...friends.map((friend) => {
+    const avatar = node("span", "friend-invite-avatar", initials(friend.display_name));
+    avatar.setAttribute("aria-hidden", "true");
+    const profile = node("div", "friend-invite-profile");
+    profile.append(node("strong", "", friend.display_name));
+    if (friend.nickname !== friend.display_name) {
+      profile.append(node("span", "muted small", friend.nickname));
+    }
+    const button = node("button", "friend-invite-action");
+    button.type = "button";
+    const plus = icon("plus");
+    const check = icon("check");
+    plus.classList.add("invite-action-plus");
+    check.classList.add("invite-action-check");
+    button.append(plus, check);
+    button.addEventListener("click", () => inviteFriend(friend));
+    friendInviteButtons.set(friend.id, { button, nickname: friend.nickname });
+    const row = node("li", "friend-invite-row");
+    row.append(avatar, profile, button);
+    return row;
+  }));
+  updateFriendInviteButtons();
+  list.hidden = friends.length === 0;
+  $("invite-friends-message").textContent = friends.length ? "" : "Друзей пока нет.";
+}
+
+async function loadInviteFriends() {
+  const team = state.card;
+  const session = state.session;
+  if (!team || team.captain_id !== session?.user.id) return;
+  const version = ++inviteFriendsVersion;
+  $("invite-friends-message").textContent = "Загружаем друзей…";
   try {
     const friends = await request("/api/v1/me/friends");
-    if (state.card === team && state.session === session && version === sentVersion) {
-      renderFriendPicker(friends, friends.length ? "Выбрать из списка" : "Друзей пока нет");
+    if (state.card === team && state.session === session && version === inviteFriendsVersion) {
+      renderInviteFriends(friends);
     }
   } catch (error) {
-    if (state.card !== team || state.session !== session || version !== sentVersion) return;
-    renderFriendPicker([], "Не удалось загрузить друзей");
-    if (error.status === 401) onPrivateActionError(error, "invite-message");
+    if (state.card !== team || state.session !== session || version !== inviteFriendsVersion) return;
+    if (error.status === 401) onPrivateActionError(error, "invite-friends-message");
+    else $("invite-friends-message").textContent = "Не удалось загрузить друзей.";
   }
+}
+
+function refreshTeamInvitations() {
+  loadSentInvitations();
+  loadInviteFriends();
+}
+
+async function sendTeamInvitation(team, session, nickname) {
+  $("invite-message").textContent = "";
+  try {
+    const invitation = await request(`/api/v1/teams/${team.id}/invitations`, {
+      method: "POST", csrf: session.csrf_token, body: { nickname },
+    });
+    if (state.card !== team || state.session !== session) return false;
+    sentInvitations = [...sentInvitations.filter((item) => item.id !== invitation.id), invitation];
+    updateFriendInviteButtons();
+    $("invite-message").textContent = `Приглашение отправлено игроку ${nickname}.`;
+    loadSentInvitations();
+    return true;
+  } catch (error) {
+    if (state.card === team && state.session === session) onPrivateActionError(error, "invite-message");
+    return false;
+  }
+}
+
+async function inviteFriend(friend) {
+  const team = state.card;
+  const session = state.session;
+  const action = friendInviteButtons.get(friend.id);
+  if (!team || team.captain_id !== session?.user.id || !action || action.button.disabled) return;
+  friendInvitesInFlight.add(friend.id);
+  updateFriendInviteButtons();
+  await sendTeamInvitation(team, session, friend.nickname);
+  if (state.card !== team || state.session !== session) return;
+  friendInvitesInFlight.delete(friend.id);
+  updateFriendInviteButtons();
 }
 
 async function invitePlayer(event) {
@@ -783,27 +872,14 @@ async function invitePlayer(event) {
   const input = $("invite-nickname");
   const nickname = input.value.trim();
   if (!isNickname(nickname)) {
-    $("invite-message").textContent = "Введи никнейм игрока или выбери друга.";
+    $("invite-message").textContent = "Проверь никнейм игрока.";
     return;
   }
   button.disabled = true;
-  $("invite-message").textContent = "";
-  try {
-    await request(`/api/v1/teams/${team.id}/invitations`, {
-      method: "POST", csrf: session.csrf_token, body: { nickname },
-    });
-    if (state.card !== team || state.session !== session) return;
-    if (input.value.trim() === nickname) {
-      input.value = "";
-      $("invite-friend").value = "";
-    }
-    $("invite-message").textContent = "Приглашение отправлено.";
-    await loadSentInvitations();
-  } catch (error) {
-    if (state.card === team && state.session === session) onPrivateActionError(error, "invite-message");
-  } finally {
-    if (state.card === team && state.session === session) button.disabled = false;
-  }
+  const sent = await sendTeamInvitation(team, session, nickname);
+  if (state.card !== team || state.session !== session) return;
+  if (sent && input.value.trim() === nickname) input.value = "";
+  button.disabled = false;
 }
 
 function renderCard(team) {
@@ -830,7 +906,7 @@ function renderCard(team) {
   $("roster").replaceChildren(...slots);
   const isCaptain = state.session?.user.id === team.captain_id;
   $("sent-invitations").hidden = !isCaptain;
-  if (isCaptain) loadSentInvitations();
+  if (isCaptain) refreshTeamInvitations();
   document.title = `${team.name} — OpenTournament`;
 }
 
@@ -947,12 +1023,8 @@ $("teams-retry").addEventListener("click", () => state.session ? retryTeamsAndCr
 $("notice-retry").addEventListener("click", () => noticeAction?.());
 $("card-retry").addEventListener("click", renderRoute);
 $("inbox-refresh").addEventListener("click", () => loadInbox());
-$("sent-refresh").addEventListener("click", () => loadSentInvitations());
+$("sent-refresh").addEventListener("click", refreshTeamInvitations);
 $("invite-form").addEventListener("submit", invitePlayer);
-$("invite-friend").addEventListener("change", () => {
-  $("invite-nickname").value = $("invite-friend").value;
-});
-$("invite-nickname").addEventListener("input", () => { $("invite-friend").value = ""; });
 $("friends-refresh").addEventListener("click", () => loadFriends());
 $("friend-form").addEventListener("submit", addFriend);
 $("password-toggle").addEventListener("click", () => {
