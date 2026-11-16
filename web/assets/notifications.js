@@ -12,12 +12,14 @@ export function setupNotifications({ getSession, onCount, onError }) {
   const message = $("notification-message");
   const older = $("notification-older");
   let version = 0;
+  let loading = false;
   let before = null;
   let unread = 0;
   const pendingReads = new Map();
 
   function reset() {
     version += 1;
+    loading = false;
     list.replaceChildren();
     before = null;
     unread = 0;
@@ -25,6 +27,15 @@ export function setupNotifications({ getSession, onCount, onError }) {
     onCount(0);
     message.textContent = "";
     older.hidden = true;
+    older.disabled = false;
+  }
+
+  function markDisplayedRead(entry) {
+    const button = entry.querySelector("button");
+    const hadFocus = entry.contains(document.activeElement);
+    button.remove();
+    entry.classList.remove("notification-unread");
+    if (hadFocus) entry.querySelector("a").focus();
   }
 
   function row(item) {
@@ -67,12 +78,10 @@ export function setupNotifications({ getSession, onCount, onError }) {
           if (getSession() !== session) return;
           // Invalidate any read of the inbox that started before the mark was saved.
           version += 1;
+          loading = false;
           const displayed = list.querySelector(`[data-notification-id="${CSS.escape(item.id)}"]`);
           if (displayed?.classList.contains("notification-unread")) {
-            const hadFocus = displayed.contains(document.activeElement);
-            displayed.querySelector("button").remove();
-            displayed.classList.remove("notification-unread");
-            if (hadFocus) displayed.querySelector("a").focus();
+            markDisplayedRead(displayed);
             unread = Math.max(0, unread - 1);
             onCount(unread);
           } else if (!displayed) {
@@ -92,39 +101,73 @@ export function setupNotifications({ getSession, onCount, onError }) {
     return entry;
   }
 
+  function renderPage(page, earlier) {
+    const displayed = new Map(Array.from(list.children, (entry) => [entry.dataset.notificationId, entry]));
+    if (earlier) {
+      for (const item of page.items) {
+        if (!displayed.has(item.id)) list.append(row(item));
+      }
+      before = page.next_before;
+      return;
+    }
+
+    // Keep the loaded older pages when the latest page still overlaps them.
+    // If the entire page is new, start paging from it to avoid skipping entries.
+    const lastMatch = page.items.findLast((item) => displayed.has(item.id));
+    if (!lastMatch) {
+      list.replaceChildren(...page.items.map(row));
+      before = page.next_before;
+      return;
+    }
+
+    let next = displayed.get(lastMatch.id).nextElementSibling;
+    for (const item of page.items.toReversed()) {
+      const entry = displayed.get(item.id);
+      if (entry) {
+        if (item.read_at && entry.classList.contains("notification-unread")) markDisplayedRead(entry);
+        next = entry;
+      } else {
+        next = list.insertBefore(row(item), next);
+      }
+    }
+  }
+
   async function load({ earlier = false, quiet = false } = {}) {
     const session = getSession();
-    if (!session || (earlier && !before)) return;
+    if (!session || (earlier && !before) || (quiet && loading)) return;
     const current = ++version;
+    loading = true;
     const path = "/api/v1/notifications" + (earlier ? `?before=${before}` : "");
-    if (!quiet) message.textContent = "Загружаем уведомления…";
-    older.disabled = true;
+    if (!quiet) {
+      message.textContent = "Загружаем уведомления…";
+      older.disabled = true;
+    }
     try {
       const page = await request(path);
       if (getSession() !== session || current !== version) return;
       unread = page.unread_count;
       onCount(unread);
-      before = page.next_before;
-      const entries = page.items.map(row);
-      if (earlier) list.append(...entries);
-      else list.replaceChildren(...entries);
+      const hadItems = list.childElementCount > 0;
+      renderPage(page, earlier);
       older.hidden = !before;
-      message.textContent = list.childElementCount ? "" : "Уведомлений пока нет.";
+      const hasItems = list.childElementCount > 0;
+      if (!quiet || hadItems !== hasItems) {
+        const status = hasItems ? "" : "Уведомлений пока нет.";
+        if (message.textContent !== status) message.textContent = status;
+      }
     } catch (error) {
       if (getSession() === session && current === version && (!quiet || error.status === 401)) {
         onError(error, "notification-message");
       }
     } finally {
-      if (current === version) older.disabled = false;
+      if (current === version) {
+        loading = false;
+        older.disabled = false;
+      }
     }
   }
 
-  function poll() {
-    if (!document.hidden && $("inbox").hidden) load({ quiet: true });
-  }
   older.addEventListener("click", () => load({ earlier: true }));
-  document.addEventListener("visibilitychange", poll);
-  window.setInterval(poll, 15000);
 
   return { load, reset };
 }

@@ -24,6 +24,8 @@ let teamsVersion = 0;
 let sessionVersion = 0;
 let cardVersion = 0;
 let inboxVersion = 0;
+let inboxLoading = false;
+let shownInvitations = null;
 let pendingInvitations = 0;
 let unreadNotifications = 0;
 let sentVersion = 0;
@@ -32,6 +34,9 @@ const friendInviteButtons = new Map();
 const friendInvitesInFlight = new Set();
 let sentInvitations = [];
 let friendsVersion = 0;
+let friendsLoading = false;
+let shownFriends = null;
+let shownFriendRequests = null;
 let noticeAction = null;
 let toastTimeout;
 
@@ -108,6 +113,9 @@ function setSession(session) {
     state.teamsStatus = "idle";
     state.filter = "all";
     setInboxOpen(false);
+    shownInvitations = null;
+    shownFriends = null;
+    shownFriendRequests = null;
     pendingInvitations = 0;
     notifications.reset();
     $("inbox-list").replaceChildren();
@@ -614,31 +622,42 @@ function friendRequestRow(item) {
   return playerRow(item.player, "Входящий запрос", actions);
 }
 
-async function loadFriends(feedback = "") {
+async function loadFriends(feedback = "", { quiet = false } = {}) {
   const session = state.session;
-  if (!session) return;
+  if (!session || (quiet && friendsLoading)) return;
   const version = ++friendsVersion;
-  $("friends-message").textContent = "Загружаем друзей…";
+  friendsLoading = true;
+  if (!quiet) $("friends-message").textContent = "Загружаем друзей…";
   try {
     const [friends, requests] = await Promise.all([
       request("/api/v1/me/friends"), request("/api/v1/me/friend-requests"),
     ]);
     if (state.session !== session || friendsVersion !== version) return;
-    $("friend-list").replaceChildren(...friends.map((friend) => {
-      const button = node("button", "button button-outline button-small", "Написать");
-      button.type = "button";
-      button.setAttribute("aria-label", `Написать: ${friend.display_name}`);
-      button.addEventListener("click", () => chat.openDirect(friend));
-      return playerRow(friend, "", button);
-    }));
-    $("friend-request-list").replaceChildren(...requests.map(friendRequestRow));
-    $("friend-requests").hidden = requests.length === 0;
-    $("friends-empty").hidden = friends.length > 0;
-    $("friends-message").textContent = feedback;
+    const friendsSnapshot = JSON.stringify(friends);
+    if (friendsSnapshot !== shownFriends) {
+      shownFriends = friendsSnapshot;
+      $("friend-list").replaceChildren(...friends.map((friend) => {
+        const button = node("button", "button button-outline button-small", "Написать");
+        button.type = "button";
+        button.setAttribute("aria-label", `Написать: ${friend.display_name}`);
+        button.addEventListener("click", () => chat.openDirect(friend));
+        return playerRow(friend, "", button);
+      }));
+      $("friends-empty").hidden = friends.length > 0;
+    }
+    const requestsSnapshot = JSON.stringify(requests);
+    if (requestsSnapshot !== shownFriendRequests) {
+      shownFriendRequests = requestsSnapshot;
+      $("friend-request-list").replaceChildren(...requests.map(friendRequestRow));
+      $("friend-requests").hidden = requests.length === 0;
+    }
+    if (!quiet) $("friends-message").textContent = feedback;
   } catch (error) {
-    if (state.session === session && friendsVersion === version) {
+    if (state.session === session && friendsVersion === version && (!quiet || error.status === 401)) {
       onPrivateActionError(error, "friends-message");
     }
+  } finally {
+    if (friendsVersion === version) friendsLoading = false;
   }
 }
 
@@ -696,25 +715,43 @@ function setInboxOpen(open) {
 
 function renderInboxCount() {
   const count = pendingInvitations + unreadNotifications;
-  $("inbox-count").hidden = count === 0;
-  $("inbox-count").textContent = count > 9 ? "9+" : String(count);
-  $("inbox-toggle").setAttribute("aria-label", count ? `Уведомления (${count})` : "Уведомления");
+  const badge = $("inbox-count");
+  const label = count > 9 ? "9+" : String(count);
+  const toggle = $("inbox-toggle");
+  const accessibleLabel = count ? `Уведомления (${count})` : "Уведомления";
+  badge.hidden = count === 0;
+  if (badge.textContent !== label) badge.textContent = label;
+  if (toggle.getAttribute("aria-label") !== accessibleLabel) toggle.setAttribute("aria-label", accessibleLabel);
 }
 
-function refreshInbox() {
-  return Promise.all([loadInbox(), notifications.load()]);
+function refreshInbox({ quiet = false } = {}) {
+  return Promise.all([loadInbox("", { quiet }), notifications.load({ quiet })]);
 }
 
-async function loadInbox(feedback = "") {
+function refreshLiveLists() {
+  if (!state.session || document.hidden) return;
+  refreshInbox({ quiet: true });
+  if (location.pathname === "/friends") loadFriends("", { quiet: true });
+}
+
+async function loadInbox(feedback = "", { quiet = false } = {}) {
   const session = state.session;
-  if (!session) return;
+  if (!session || (quiet && inboxLoading)) return;
   const version = ++inboxVersion;
-  $("inbox-message").textContent = "Загружаем приглашения…";
+  inboxLoading = true;
+  if (!quiet) $("inbox-message").textContent = "Загружаем приглашения…";
   try {
     const invitations = await request("/api/v1/me/invitations");
     if (state.session !== session || version !== inboxVersion) return;
     pendingInvitations = invitations.length;
     renderInboxCount();
+    const snapshot = JSON.stringify(invitations);
+    const changed = snapshot !== shownInvitations;
+    if (!quiet || changed) {
+      $("inbox-message").textContent = feedback || (invitations.length ? "" : "Нет новых приглашений.");
+    }
+    if (!changed) return;
+    shownInvitations = snapshot;
     const restoreFocus = $("inbox-list").contains(document.activeElement);
     $("inbox-list").replaceChildren(...invitations.map((invitation) => {
       const teamLink = node("a", "invitation-team-link", invitation.team_name);
@@ -729,10 +766,12 @@ async function loadInbox(feedback = "") {
       return invitationRow(teamLink, gameLabels[invitation.game_code] || invitation.game_code, actions);
     }));
     if (restoreFocus) $("inbox-refresh").focus();
-    $("inbox-message").textContent = feedback || (invitations.length ? "" : "Нет новых приглашений.");
   } catch (error) {
-    if (state.session !== session || version !== inboxVersion) return;
-    onPrivateActionError(error, "inbox-message");
+    if (state.session === session && version === inboxVersion && (!quiet || error.status === 401)) {
+      onPrivateActionError(error, "inbox-message");
+    }
+  } finally {
+    if (version === inboxVersion) inboxLoading = false;
   }
 }
 
@@ -1085,7 +1124,7 @@ $("inbox-toggle").addEventListener("click", () => {
   setInboxOpen(open);
   if (open) refreshInbox();
 });
-$("inbox-refresh").addEventListener("click", refreshInbox);
+$("inbox-refresh").addEventListener("click", () => refreshInbox());
 $("sent-refresh").addEventListener("click", refreshTeamInvitations);
 $("invite-form").addEventListener("submit", invitePlayer);
 $("friends-refresh").addEventListener("click", () => loadFriends());
@@ -1110,6 +1149,8 @@ const tournamentPages = setupTournaments({
   signIn: () => { afterLogin = false; openAuth("login"); },
   gameLabels,
 });
+document.addEventListener("visibilitychange", refreshLiveLists);
+window.setInterval(refreshLiveLists, 5000);
 setupScrollHeader();
 renderRoute();
 renderFilters();
