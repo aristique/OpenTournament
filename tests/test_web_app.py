@@ -1,5 +1,6 @@
 from uuid import uuid4
 
+import pytest
 from conftest import IDENTITY_HEADERS, TEAM_HEADERS, ComposeStack
 from httpx2 import Client
 
@@ -7,9 +8,13 @@ PASSWORD = "Web prototype passphrase 7"
 WEB_HEADERS = {"Origin": "http://127.0.0.1:8080", "X-CSRF-Protection": "1"}
 
 
-def test_single_origin_register_login_create_refresh_and_logout(stack: ComposeStack) -> None:
+@pytest.mark.parametrize("web_origin", ["http://127.0.0.1:8080", "http://localhost:8080"])
+def test_web_register_login_create_refresh_and_logout(stack: ComposeStack, web_origin: str) -> None:
     with Client(
-        base_url=stack.base_url("web"), headers=WEB_HEADERS, timeout=12, trust_env=False
+        base_url=stack.base_url("web"),
+        headers={**WEB_HEADERS, "Origin": web_origin},
+        timeout=12,
+        trust_env=False,
     ) as browser:
         login = f"site_{uuid4().hex[:12]}@example.com"
         registered = browser.post(
@@ -88,6 +93,10 @@ def test_gateway_preserves_origin_and_csrf_checks(stack: ComposeStack) -> None:
     with Client(
         base_url=stack.base_url("web"), headers=WEB_HEADERS, timeout=12, trust_env=False
     ) as client:
+        for source in ("http://localhost:8081", "https://evil.example", "null"):
+            rejected = client.post("/api/v1/auth/login", json={}, headers={"Origin": source})
+            assert rejected.status_code == 403
+            assert rejected.json()["code"] == "csrf_failed"
         session = sign_in(client)
         payload = {"name": "Защищённый состав", "game_code": "cs2"}
         assert client.post("/api/v1/teams", json=payload).status_code == 403

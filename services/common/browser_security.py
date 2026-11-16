@@ -33,6 +33,13 @@ def configured_origins(primary: str, web: str = "") -> tuple[Origin, ...]:
         if origin is None:
             raise RuntimeError("Allowed browser origins must be HTTP(S) origins without path")
         origins.append(origin)
+    if web:
+        scheme, host, port = origins[-1]
+        alias = {"127.0.0.1": "localhost", "localhost": "127.0.0.1"}.get(host)
+        if scheme == "http" and alias is not None:
+            alternate = (scheme, alias, port)
+            if alternate not in origins:
+                origins.append(alternate)
     return tuple(origins)
 
 
