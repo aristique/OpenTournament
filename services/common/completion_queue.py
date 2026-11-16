@@ -8,13 +8,14 @@ from pika.adapters.blocking_connection import BlockingChannel, BlockingConnectio
 from pika.exceptions import AMQPError
 from sqlalchemy.exc import SQLAlchemyError
 
-from services.common.completion_event import TournamentCompleted
+from services.common.event_envelope import EventEnvelope
 from services.common.service_client import ServiceError
 
 EXCHANGE = "opentournament.events"
 ROUTING_KEY = "tournament.completed"
 QUEUE = "tournament.completions"
 NOTIFICATION_QUEUE = "notification.completions"
+DECISION_ROUTING_KEY = "registration.decided"
 logger = logging.getLogger(__name__)
 
 
@@ -33,7 +34,7 @@ def connect() -> BlockingConnection:
     )
 
 
-def declare_completion_queue(channel: BlockingChannel) -> None:
+def declare_event_queues(channel: BlockingChannel) -> None:
     channel.exchange_declare(exchange=EXCHANGE, exchange_type="topic", durable=True)
     for queue in (QUEUE, NOTIFICATION_QUEUE):
         dead_letter = f"{queue}.dead-letter"
@@ -44,16 +45,34 @@ def declare_completion_queue(channel: BlockingChannel) -> None:
             arguments={"x-dead-letter-exchange": "", "x-dead-letter-routing-key": dead_letter},
         )
         channel.queue_bind(queue=queue, exchange=EXCHANGE, routing_key=ROUTING_KEY)
+    channel.queue_bind(
+        queue=NOTIFICATION_QUEUE, exchange=EXCHANGE, routing_key=DECISION_ROUTING_KEY
+    )
 
 
-def consume_completions(
-    queue: str, stop: Event, process: Callable[[TournamentCompleted], None]
+def publish_event(channel: BlockingChannel, routing_key: str, event: EventEnvelope) -> None:
+    channel.basic_publish(
+        exchange=EXCHANGE,
+        routing_key=routing_key,
+        body=event.model_dump_json().encode(),
+        properties=pika.BasicProperties(
+            content_type="application/json",
+            delivery_mode=2,
+            message_id=str(event.event_id),
+            type=event.event_type,
+        ),
+        mandatory=True,
+    )
+
+
+def consume_events[E](
+    queue: str, stop: Event, parse: Callable[[bytes], E], process: Callable[[E], None]
 ) -> None:
     while not stop.is_set():
         try:
             with connect() as broker:
                 channel = broker.channel()
-                declare_completion_queue(channel)
+                declare_event_queues(channel)
                 while not stop.is_set():
                     delivery, _, body = channel.basic_get(queue=queue)
                     if delivery is None or body is None:
@@ -61,10 +80,10 @@ def consume_completions(
                         continue
                     try:
                         if len(body) > 16_384:
-                            raise ValueError("Completion event exceeds the size limit")
-                        process(TournamentCompleted.model_validate_json(body))
+                            raise ValueError("Event exceeds the size limit")
+                        process(parse(body))
                     except ValueError:
-                        logger.warning("Invalid completion event in %s", queue)
+                        logger.warning("Invalid event in %s", queue)
                         channel.basic_reject(delivery.delivery_tag, requeue=False)
                     except ServiceError as error:
                         if error.status < 500:

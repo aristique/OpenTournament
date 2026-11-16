@@ -10,6 +10,7 @@ from services.common.service_client import ServiceClient, ServiceError, error_co
 
 class TournamentPolicy(BaseModel):
     id: UUID
+    name: str = Field(min_length=2, max_length=100)
     owner_id: UUID
     game_code: str
     team_capacity: Literal[4, 8, 16, 32]

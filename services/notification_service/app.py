@@ -12,17 +12,23 @@ from uuid import UUID, uuid4
 from fastapi import Depends, FastAPI, Header, Request, Response, Security
 from fastapi.responses import JSONResponse
 from fastapi.security import APIKeyCookie
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 from sqlalchemy import create_engine, select
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.base import RequestResponseEndpoint
 
 from services.common.browser_security import configured_origins, source_is_allowed
-from services.common.completion_queue import NOTIFICATION_QUEUE, consume_completions
+from services.common.completion_queue import NOTIFICATION_QUEUE, consume_events
 from services.common.service_client import IdentityContext, ServiceClient, ServiceError
 from services.notification_service.database import database_url, notifications
-from services.notification_service.inbox import Inbox, deliver_notification, mark_read, read_inbox
+from services.notification_service.inbox import (
+    Inbox,
+    NotificationEvent,
+    deliver_notification,
+    mark_read,
+    read_inbox,
+)
 
 
 class EmptyCommand(BaseModel):
@@ -44,15 +50,19 @@ def create_app() -> FastAPI:
         os.environ["NOTIFICATION_ALLOWED_ORIGIN"], os.environ["WEB_ALLOWED_ORIGIN"]
     )
     cookie = APIKeyCookie(name="opentournament_session", auto_error=False)
+    events = TypeAdapter[NotificationEvent](
+        Annotated[NotificationEvent, Field(discriminator="event_type")]
+    )
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         stop = Event()
         worker = asyncio.create_task(
             run_in_threadpool(
-                consume_completions,
+                consume_events,
                 NOTIFICATION_QUEUE,
                 stop,
+                events.validate_json,
                 partial(deliver_notification, engine, tournament, tournament_token),
             )
         )

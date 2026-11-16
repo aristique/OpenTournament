@@ -1,6 +1,7 @@
 import os
 
 from sqlalchemy import Column, DateTime, Index, MetaData, String, Table, Uuid
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.engine import URL
 
 metadata = MetaData()
@@ -12,6 +13,7 @@ notifications = Table(
     Column("tournament_id", Uuid, nullable=False),
     Column("tournament_name", String(100), nullable=False),
     Column("champion_name", String(80)),
+    Column("entry_decision", JSONB),
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("read_at", DateTime(timezone=True)),
 )

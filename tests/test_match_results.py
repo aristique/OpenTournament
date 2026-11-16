@@ -182,7 +182,11 @@ def test_organiser_scores_series_and_lower_winner_triggers_reset(stack: ComposeS
         notification = inbox["items"][0]
         assert notification["tournament_id"] == tournament
         assert notification["champion_name"] == "Night Shift"
-        assert captain.get("/api/v1/notifications").json()["items"] == [notification]
+        captain_inbox = captain.get("/api/v1/notifications").json()
+        assert [item for item in captain_inbox["items"] if item["entry_decision"] is None] == [
+            notification
+        ]
+        assert captain_inbox["unread_count"] == 2
         assert outsider.get("/api/v1/notifications").json()["items"] == []
         mark_read = f"/api/v1/notifications/{notification['id']}/read"
         assert outsider.put(mark_read, json={}).status_code == 404
@@ -190,4 +194,4 @@ def test_organiser_scores_series_and_lower_winner_triggers_reset(stack: ComposeS
         assert owner.put(mark_read, json={}).status_code == 204
         assert owner.put(mark_read, json={}).status_code == 204
         assert owner.get("/api/v1/notifications").json()["unread_count"] == 0
-        assert captain.get("/api/v1/notifications").json()["unread_count"] == 1
+        assert captain.get("/api/v1/notifications").json()["unread_count"] == 2

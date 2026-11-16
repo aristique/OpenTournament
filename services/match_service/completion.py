@@ -1,13 +1,12 @@
-from pika import BasicProperties
 from sqlalchemy import func, select, update
 from sqlalchemy.engine import Engine
 
 from services.common.completion_event import CompletionPayload, TournamentCompleted
 from services.common.completion_queue import (
-    EXCHANGE,
     ROUTING_KEY,
     connect,
-    declare_completion_queue,
+    declare_event_queues,
+    publish_event,
 )
 from services.match_service.database import brackets, completion_outbox
 
@@ -25,7 +24,7 @@ def publish_completions(engine: Engine) -> None:
         return
     with connect() as broker:
         channel = broker.channel()
-        declare_completion_queue(channel)
+        declare_event_queues(channel)
         channel.confirm_delivery()
         for row in pending:
             champion_name = next(
@@ -48,18 +47,7 @@ def publish_completions(engine: Engine) -> None:
                     champion_name=champion_name,
                 ),
             )
-            channel.basic_publish(
-                exchange=EXCHANGE,
-                routing_key=ROUTING_KEY,
-                body=event.model_dump_json().encode(),
-                properties=BasicProperties(
-                    content_type="application/json",
-                    delivery_mode=2,
-                    message_id=str(event.event_id),
-                    type=event.event_type,
-                ),
-                mandatory=True,
-            )
+            publish_event(channel, ROUTING_KEY, event)
             with engine.begin() as connection:
                 connection.execute(
                     update(completion_outbox)

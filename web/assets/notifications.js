@@ -1,6 +1,11 @@
 import { request } from "./api.js";
 
 const $ = (id) => document.getElementById(id);
+const decisionLabels = {
+  accept: "Заявка принята",
+  reject: "Заявка отклонена",
+  revoke: "Допуск отозван",
+};
 
 export function setupNotifications({ getSession, onCount, onError }) {
   const list = $("notification-list");
@@ -33,8 +38,17 @@ export function setupNotifications({ getSession, onCount, onError }) {
     link.textContent = item.tournament_name;
     const summary = document.createElement("p");
     summary.className = "muted small";
-    summary.textContent = item.champion_name ? `Победитель — ${item.champion_name}` : "Турнир завершён.";
+    const decision = item.entry_decision;
+    summary.textContent = decision
+      ? `${decisionLabels[decision.decision]} · ${decision.team_name}`
+      : (item.champion_name ? `Победитель — ${item.champion_name}` : "Турнир завершён.");
     entry.append(link, summary);
+    if (decision?.reason) {
+      const reason = document.createElement("p");
+      reason.className = "muted small";
+      reason.textContent = decision.reason;
+      entry.append(reason);
+    }
     if (!item.read_at) {
       entry.classList.add("notification-unread");
       const button = document.createElement("button");

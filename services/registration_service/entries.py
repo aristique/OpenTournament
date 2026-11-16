@@ -7,8 +7,10 @@ from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.dialects.postgresql import insert as insert_unique
 from sqlalchemy.engine import Connection
 
+from services.common.registration_event import EntryDecisionDetails, RegistrationAction
 from services.common.service_client import ServiceError
 from services.registration_service.database import accepted_players, entries, registration_locks
+from services.registration_service.decision_events import enqueue_decision
 from services.registration_service.upstream import RosterSnapshot, TeamRoster, TournamentPolicy
 
 EntryStatus = Literal["pending", "accepted", "rejected", "withdrawn"]
@@ -21,7 +23,7 @@ class SubmitEntry(BaseModel):
 
 class EntryDecision(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    decision: Literal["accept", "reject", "revoke"]
+    decision: RegistrationAction
     reason: str | None = Field(default=None, min_length=1, max_length=500)
 
     @model_validator(mode="after")
@@ -271,6 +273,7 @@ def decide(
     entry_id: UUID,
     command: EntryDecision,
     snapshot: RosterSnapshot | None,
+    request_id: UUID,
 ) -> Entry:
     require_mutable_entries(connection, policy)
     entry = get_entry(connection, policy.id, entry_id)
@@ -287,8 +290,23 @@ def decide(
                 409, "entry_already_resolved", "Обнови список заявок и повтори действие."
             )
         reserve_players(connection, policy, entry, snapshot)
-        return write_status(connection, entry, "accepted", snapshot=snapshot)
-    return write_status(connection, entry, "rejected", reason=command.reason)
+        saved = write_status(connection, entry, "accepted", snapshot=snapshot)
+    else:
+        saved = write_status(connection, entry, "rejected", reason=command.reason)
+    enqueue_decision(
+        connection,
+        tournament_id=policy.id,
+        tournament_name=policy.name,
+        captain_id=saved.submitted_by,
+        entry_id=saved.id,
+        request_id=request_id,
+        decision=EntryDecisionDetails(
+            decision=command.decision,
+            reason=saved.reason,
+            team_name=saved.team_name,
+        ),
+    )
+    return saved
 
 
 def withdraw(

@@ -15,7 +15,8 @@ from sqlalchemy.exc import SQLAlchemyError
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.base import RequestResponseEndpoint
 
-from services.common.completion_queue import QUEUE, consume_completions
+from services.common.completion_event import TournamentCompleted
+from services.common.completion_queue import QUEUE, consume_events
 from services.common.service_client import ServiceError
 from services.tournament_service.completion import apply_completion, create_audience_router
 from services.tournament_service.database import completion_inbox, database_url, games, tournaments
@@ -47,7 +48,13 @@ def create_app() -> FastAPI:
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         stop = Event()
         worker = asyncio.create_task(
-            run_in_threadpool(consume_completions, QUEUE, stop, partial(apply_completion, engine))
+            run_in_threadpool(
+                consume_events,
+                QUEUE,
+                stop,
+                TournamentCompleted.model_validate_json,
+                partial(apply_completion, engine),
+            )
         )
         try:
             yield

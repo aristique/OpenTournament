@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 import os
@@ -13,9 +14,11 @@ from fastapi import Depends, FastAPI, Header, Request, Response, Security
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.security import APIKeyCookie
+from pika.exceptions import AMQPError
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import create_engine, select
 from sqlalchemy.exc import SQLAlchemyError
+from starlette.concurrency import run_in_threadpool
 from starlette.middleware.base import RequestResponseEndpoint
 
 from services.common.browser_security import configured_origins, source_is_allowed
@@ -23,9 +26,11 @@ from services.common.service_client import IdentityContext, ServiceError
 from services.registration_service.database import (
     accepted_players,
     database_url,
+    decision_outbox,
     entries,
     registration_locks,
 )
+from services.registration_service.decision_events import publish_decisions
 from services.registration_service.entries import (
     Entry,
     EntryDecision,
@@ -79,9 +84,27 @@ def create_app() -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        stop = asyncio.Event()
+
+        async def send_pending() -> None:
+            while not stop.is_set():
+                try:
+                    await run_in_threadpool(publish_decisions, engine)
+                except (AMQPError, OSError, SQLAlchemyError) as error:
+                    logging.getLogger(__name__).warning(
+                        "Decision publishing will retry: %s", type(error).__name__
+                    )
+                try:
+                    await asyncio.wait_for(stop.wait(), timeout=2)
+                except TimeoutError:
+                    pass
+
+        worker = asyncio.create_task(send_pending())
         try:
             yield
         finally:
+            stop.set()
+            await worker
             engine.dispose()
 
     app = FastAPI(title="OpenTournament: registration service", version="0.9.0", lifespan=lifespan)
@@ -181,7 +204,7 @@ def create_app() -> FastAPI:
     @app.get("/health/ready")
     def ready() -> dict[str, str]:
         with engine.connect() as connection:
-            for table in (entries, registration_locks, accepted_players):
+            for table in (entries, registration_locks, accepted_players, decision_outbox):
                 connection.execute(select(table).limit(0))
         return {"status": "ready", "service": SERVICE_NAME}
 
@@ -256,6 +279,7 @@ def create_app() -> FastAPI:
         dependencies=[Depends(browser_write)],
     )
     def make_decision(
+        request: Request,
         tournament_id: UUID,
         entry_id: UUID,
         command: EntryDecision,
@@ -273,7 +297,9 @@ def create_app() -> FastAPI:
                 roster.require_eligible(entry.submitted_by, policy.game_code)
                 snapshot = identity.snapshot(roster, identity_token)
         with engine.begin() as connection:
-            return decide(connection, policy, entry_id, command, snapshot)
+            return decide(
+                connection, policy, entry_id, command, snapshot, UUID(request.state.request_id)
+            )
 
     @app.post(
         "/api/v1/tournaments/{tournament_id}/entries/{entry_id}/withdraw",

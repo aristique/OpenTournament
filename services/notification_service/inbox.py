@@ -7,10 +7,12 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.engine import Connection, Engine
 
 from services.common.completion_event import CompletionAudience, TournamentCompleted
+from services.common.registration_event import EntryDecisionDetails, RegistrationDecided
 from services.common.service_client import ServiceClient, ServiceError
 from services.notification_service.database import notifications
 
 PAGE_SIZE = 25
+NotificationEvent = TournamentCompleted | RegistrationDecided
 
 
 class Notification(BaseModel):
@@ -18,6 +20,7 @@ class Notification(BaseModel):
     tournament_id: UUID
     tournament_name: str
     champion_name: str | None
+    entry_decision: EntryDecisionDetails | None
     created_at: datetime
     read_at: datetime | None
 
@@ -29,7 +32,7 @@ class Inbox(BaseModel):
 
 
 def deliver_notification(
-    engine: Engine, tournament: ServiceClient, token: str, event: TournamentCompleted
+    engine: Engine, tournament: ServiceClient, token: str, event: NotificationEvent
 ) -> None:
     with engine.connect() as connection:
         exists = connection.scalar(
@@ -39,6 +42,26 @@ def deliver_notification(
         )
     if exists is not None:
         return
+    if isinstance(event, RegistrationDecided):
+        entries = [
+            {
+                "event_id": event.event_id,
+                "recipient_id": event.payload.captain_id,
+                "tournament_id": event.payload.tournament_id,
+                "tournament_name": event.payload.tournament_name,
+                "entry_decision": event.payload.entry_decision.model_dump(mode="json"),
+                "created_at": event.occurred_at,
+            }
+        ]
+    else:
+        entries = completion_entries(tournament, token, event)
+    with engine.begin() as connection:
+        connection.execute(insert(notifications).values(entries).on_conflict_do_nothing())
+
+
+def completion_entries(
+    tournament: ServiceClient, token: str, event: TournamentCompleted
+) -> list[dict[str, object]]:
     status, body = tournament.request(
         f"/internal/v1/tournaments/{event.aggregate_id}/launches/{event.payload.launch_id}/audience",
         headers={"X-Service-Token": token},
@@ -53,7 +76,7 @@ def deliver_notification(
             pass
     if audience is None:
         raise ServiceError(503, "audience_unavailable", "Не удалось получить список участников.")
-    entries = [
+    return [
         {
             "event_id": event.event_id,
             "recipient_id": recipient,
@@ -64,8 +87,6 @@ def deliver_notification(
         }
         for recipient in audience.recipients
     ]
-    with engine.begin() as connection:
-        connection.execute(insert(notifications).values(entries).on_conflict_do_nothing())
 
 
 def read_inbox(connection: Connection, recipient: UUID, before: UUID | None) -> Inbox:
@@ -80,6 +101,7 @@ def read_inbox(connection: Connection, recipient: UUID, before: UUID | None) -> 
         notifications.c.tournament_id,
         notifications.c.tournament_name,
         notifications.c.champion_name,
+        notifications.c.entry_decision,
         notifications.c.created_at,
         notifications.c.read_at,
     ).where(scope)

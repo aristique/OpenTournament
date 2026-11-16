@@ -241,6 +241,7 @@ services:
     build: .
     environment:
       <<: *registration-database-environment
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Run python scripts/setup_local_env.py first}
       REGISTRATION_ALLOWED_ORIGIN: ${REGISTRATION_ALLOWED_ORIGIN:-http://127.0.0.1:8004}
       WEB_ALLOWED_ORIGIN: ${WEB_ALLOWED_ORIGIN:-http://127.0.0.1:8080}
       REGISTRATION_IDENTITY_TOKEN: ${REGISTRATION_IDENTITY_TOKEN:?Run python scripts/setup_local_env.py first}

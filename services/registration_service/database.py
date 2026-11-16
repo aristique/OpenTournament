@@ -65,6 +65,19 @@ accepted_players = Table(
         ondelete="CASCADE",
     ),
 )
+decision_outbox = Table(
+    "decision_outbox",
+    metadata,
+    Column("event_id", Uuid, primary_key=True),
+    Column("event", JSONB, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("published_at", DateTime(timezone=True)),
+)
+Index(
+    "ix_decision_outbox_pending",
+    decision_outbox.c.created_at,
+    postgresql_where=decision_outbox.c.published_at.is_(None),
+)
 
 
 def database_url() -> URL:
