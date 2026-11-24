@@ -14,6 +14,7 @@ notifications = Table(
     Column("tournament_name", String(100), nullable=False),
     Column("champion_name", String(80)),
     Column("entry_decision", JSONB),
+    Column("match_ready", JSONB),
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("read_at", DateTime(timezone=True)),
 )

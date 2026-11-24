@@ -3,7 +3,7 @@ import secrets
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Header
+from fastapi import APIRouter, Header, Query
 from pydantic import BaseModel, TypeAdapter, ValidationError
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.engine import Engine
@@ -15,6 +15,7 @@ from services.tournament_service.tournaments import complete_tournament, get_tou
 
 
 class FrozenPlayers(BaseModel):
+    team_id: UUID
     player_ids: list[UUID]
 
 
@@ -47,6 +48,7 @@ def create_audience_router(engine: Engine) -> APIRouter:
         tournament_id: UUID,
         launch_id: UUID,
         supplied: Annotated[str | None, Header(alias="X-Service-Token")] = None,
+        team_ids: Annotated[list[UUID] | None, Query(min_length=2, max_length=2)] = None,
     ) -> CompletionAudience:
         if supplied is None or not secrets.compare_digest(supplied.encode(), token.encode()):
             raise ServiceError(403, "internal_forbidden", "Доступ запрещён.")
@@ -69,7 +71,13 @@ def create_audience_router(engine: Engine) -> APIRouter:
                     or len(recipients) != 5 * tournament.team_capacity
                 ):
                     raise ServiceError(503, "snapshot_unavailable", "Снимок участников неполный.")
-                recipients.add(tournament.owner_id)
+                if team_ids is not None:
+                    selected = [team for team in teams if team.team_id in team_ids]
+                    if len(selected) != 2:
+                        raise ServiceError(404, "teams_not_found", "Команды встречи не найдены.")
+                    recipients = {player for team in selected for player in team.player_ids}
+                else:
+                    recipients.add(tournament.owner_id)
                 return CompletionAudience(
                     tournament_name=tournament.name, recipients=sorted(recipients)
                 )

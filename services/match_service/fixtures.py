@@ -1,7 +1,7 @@
 from hashlib import sha256
 from random import SystemRandom
 from typing import Literal, Self
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import select
@@ -11,6 +11,7 @@ from sqlalchemy.engine import Connection
 from services.common.match_result import SeriesResult
 from services.common.service_client import ServiceError
 from services.match_service.bracket import (
+    Bracket,
     BracketFormat,
     MatchStage,
     MatchStatus,
@@ -20,6 +21,7 @@ from services.match_service.bracket import (
     generate_bracket,
 )
 from services.match_service.database import brackets
+from services.match_service.readiness import enqueue_ready_matches
 
 
 class DrawTeam(BaseModel):
@@ -85,7 +87,7 @@ def slot(source: Source) -> Slot:
     return Slot(match_id=source.match_id, outcome=source.outcome)
 
 
-def draw(tournament_id: UUID, command: CreateBracket) -> BracketView:
+def draw(tournament_id: UUID, command: CreateBracket) -> tuple[BracketView, Bracket]:
     seeded = [DrawTeam(team_id=team.team_id, team_name=team.team_name) for team in command.teams]
     SystemRandom().shuffle(seeded)
     bracket = generate_bracket(
@@ -111,7 +113,7 @@ def draw(tournament_id: UUID, command: CreateBracket) -> BracketView:
         bracket_format=command.bracket_format,
         teams=seeded,
         matches=matches,
-    )
+    ), bracket
 
 
 def ensure_bracket(connection: Connection, tournament_id: UUID, command: CreateBracket) -> UUID:
@@ -121,16 +123,28 @@ def ensure_bracket(connection: Connection, tournament_id: UUID, command: CreateB
     )
     existing = connection.execute(query).one_or_none()
     if existing is None:
-        connection.execute(
+        document, graph = draw(tournament_id, command)
+        created = connection.scalar(
             insert(brackets)
             .values(
                 tournament_id=tournament_id,
                 launch_id=command.launch_id,
                 request_hash=request_hash,
-                document=draw(tournament_id, command).model_dump(mode="json"),
+                document=document.model_dump(mode="json"),
             )
             .on_conflict_do_nothing(index_elements=[brackets.c.tournament_id])
+            .returning(brackets.c.tournament_id)
         )
+        if created is not None:
+            enqueue_ready_matches(
+                connection,
+                tournament_id,
+                graph,
+                {team.team_id: team.team_name for team in document.teams},
+                None,
+                {},
+                uuid4(),
+            )
         existing = connection.execute(query).one()
     if existing.request_hash != request_hash:
         raise ServiceError(409, "bracket_conflict", "Для этого турнира уже сохранена другая сетка.")

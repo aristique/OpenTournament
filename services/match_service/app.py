@@ -22,10 +22,12 @@ from services.match_service.database import (
     brackets,
     completion_outbox,
     database_url,
+    ready_outbox,
     result_history,
     series_results,
 )
 from services.match_service.fixtures import BracketView, CreateBracket, ensure_bracket
+from services.match_service.readiness import publish_ready_matches
 from services.match_service.results import (
     CorrectScore,
     RecordScore,
@@ -54,9 +56,10 @@ def create_app() -> FastAPI:
             while not stop.is_set():
                 try:
                     await run_in_threadpool(publish_completions, engine)
+                    await run_in_threadpool(publish_ready_matches, engine)
                 except (AMQPError, OSError, SQLAlchemyError) as error:
                     logging.getLogger(__name__).warning(
-                        "Completion publishing will retry: %s", type(error).__name__
+                        "Match event publishing will retry: %s", type(error).__name__
                     )
                 try:
                     await asyncio.wait_for(stop.wait(), timeout=2)
@@ -108,6 +111,7 @@ def create_app() -> FastAPI:
             connection.execute(select(series_results).limit(0))
             connection.execute(select(result_history).limit(0))
             connection.execute(select(completion_outbox).limit(0))
+            connection.execute(select(ready_outbox).limit(0))
         return {"status": "ready", "service": "match-service"}
 
     @app.post(

@@ -183,10 +183,10 @@ def test_organiser_scores_series_and_lower_winner_triggers_reset(stack: ComposeS
         assert notification["tournament_id"] == tournament
         assert notification["champion_name"] == "Night Shift"
         captain_inbox = captain.get("/api/v1/notifications").json()
-        assert [item for item in captain_inbox["items"] if item["entry_decision"] is None] == [
+        assert [item for item in captain_inbox["items"] if item["champion_name"] is not None] == [
             notification
         ]
-        assert captain_inbox["unread_count"] == 2
+        assert captain_inbox["unread_count"] == len(captain_inbox["items"])
         assert outsider.get("/api/v1/notifications").json()["items"] == []
         mark_read = f"/api/v1/notifications/{notification['id']}/read"
         assert outsider.put(mark_read, json={}).status_code == 404
@@ -194,4 +194,11 @@ def test_organiser_scores_series_and_lower_winner_triggers_reset(stack: ComposeS
         assert owner.put(mark_read, json={}).status_code == 204
         assert owner.put(mark_read, json={}).status_code == 204
         assert owner.get("/api/v1/notifications").json()["unread_count"] == 0
-        assert captain.get("/api/v1/notifications").json()["unread_count"] == 2
+        captain_inbox = captain.get("/api/v1/notifications").json()
+        assert captain_inbox["unread_count"] == len(captain_inbox["items"])
+        assert (
+            next(item for item in captain_inbox["items"] if item["id"] == notification["id"])[
+                "read_at"
+            ]
+            is None
+        )

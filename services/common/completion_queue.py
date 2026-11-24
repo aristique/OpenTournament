@@ -16,6 +16,7 @@ ROUTING_KEY = "tournament.completed"
 QUEUE = "tournament.completions"
 NOTIFICATION_QUEUE = "notification.completions"
 DECISION_ROUTING_KEY = "registration.decided"
+MATCH_READY_ROUTING_KEY = "match.ready"
 logger = logging.getLogger(__name__)
 
 
@@ -47,6 +48,9 @@ def declare_event_queues(channel: BlockingChannel) -> None:
         channel.queue_bind(queue=queue, exchange=EXCHANGE, routing_key=ROUTING_KEY)
     channel.queue_bind(
         queue=NOTIFICATION_QUEUE, exchange=EXCHANGE, routing_key=DECISION_ROUTING_KEY
+    )
+    channel.queue_bind(
+        queue=NOTIFICATION_QUEUE, exchange=EXCHANGE, routing_key=MATCH_READY_ROUTING_KEY
     )
 
 

@@ -50,10 +50,21 @@ export function setupNotifications({ getSession, onCount, onError }) {
     const summary = document.createElement("p");
     summary.className = "muted small";
     const decision = item.entry_decision;
-    summary.textContent = decision
-      ? `${decisionLabels[decision.decision]} · ${decision.team_name}`
-      : (item.champion_name ? `Победитель — ${item.champion_name}` : "Турнир завершён.");
+    const match = item.match_ready;
+    if (match) {
+      summary.textContent = `Матч готов · ${match.match_id} · BO${match.best_of}`;
+    } else {
+      summary.textContent = decision
+        ? `${decisionLabels[decision.decision]} · ${decision.team_name}`
+        : (item.champion_name ? `Победитель — ${item.champion_name}` : "Турнир завершён.");
+    }
     entry.append(link, summary);
+    if (match) {
+      entry.append(Object.assign(document.createElement("p"), {
+        className: "muted small",
+        textContent: `${match.left_team_name} — ${match.right_team_name}`,
+      }));
+    }
     if (decision?.reason) {
       const reason = document.createElement("p");
       reason.className = "muted small";

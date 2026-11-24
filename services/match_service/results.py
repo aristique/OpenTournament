@@ -14,6 +14,7 @@ from services.match_service.database import (
     series_results,
 )
 from services.match_service.fixtures import BracketView, Slot, read_bracket
+from services.match_service.readiness import enqueue_ready_matches
 
 
 class RecordScore(ScoreInput):
@@ -145,7 +146,8 @@ def record_score(
     command: RecordScore,
     request_id: UUID,
 ) -> SeriesResult:
-    graph = restore_graph(read_bracket(connection, tournament_id, lock=True))
+    drawn = read_bracket(connection, tournament_id, lock=True)
+    graph = restore_graph(drawn)
     results = saved_results(connection, tournament_id)
     previous = results.get(match_id)
     if previous is not None:
@@ -178,7 +180,17 @@ def record_score(
         .mappings()
         .one()
     )
-    report_champion(connection, tournament_id, graph, {**winners, match_id: winner}, request_id)
+    updated_winners = {**winners, match_id: winner}
+    enqueue_ready_matches(
+        connection,
+        tournament_id,
+        graph,
+        {team.team_id: team.team_name for team in drawn.teams},
+        winners,
+        updated_winners,
+        request_id,
+    )
+    report_champion(connection, tournament_id, graph, updated_winners, request_id)
     return SeriesResult.model_validate(row)
 
 
@@ -189,7 +201,8 @@ def correct_score(
     command: CorrectScore,
     request_id: UUID,
 ) -> SeriesResult:
-    graph = restore_graph(read_bracket(connection, tournament_id, lock=True))
+    drawn = read_bracket(connection, tournament_id, lock=True)
+    graph = restore_graph(drawn)
     results = saved_results(connection, tournament_id)
     previous = results.get(match_id)
     if previous is None:
@@ -245,5 +258,15 @@ def correct_score(
         .mappings()
         .one()
     )
-    report_champion(connection, tournament_id, graph, {**winners, match_id: winner}, request_id)
+    updated_winners = {**winners, match_id: winner}
+    enqueue_ready_matches(
+        connection,
+        tournament_id,
+        graph,
+        {team.team_id: team.team_name for team in drawn.teams},
+        winners,
+        updated_winners,
+        request_id,
+    )
+    report_champion(connection, tournament_id, graph, updated_winners, request_id)
     return SeriesResult.model_validate(row)
