@@ -18,6 +18,7 @@ const gameMedia = {
 let authMode = "login";
 let pendingGame = null;
 let afterLogin = false;
+let pendingRoute = null;
 let pendingDraft = null;
 let pendingCreation = null;
 let teamsVersion = 0;
@@ -101,11 +102,32 @@ function busy(form, pending, label) {
   form.closest("dialog").querySelectorAll("[data-close], [data-auth-mode]").forEach((button) => { button.disabled = pending; });
 }
 
-function setSession(session) {
+function setSession(session, { signedOut = false } = {}) {
   sessionVersion += 1;
   const changed = state.session?.user.id !== session?.user.id;
+  const resumeDraft = !session && !signedOut && $("create-dialog").open;
   state.session = session;
   state.sessionStatus = session ? "signed-in" : "guest";
+  if (!session && $("create-dialog").open) {
+    const game = $("create-form").querySelector("input[name=game_code]:checked")?.value;
+    if (game) {
+      pendingDraft = { name: $("team-name").value, game_code: game };
+      pendingGame = game;
+      afterLogin = true;
+    }
+    $("create-dialog").close();
+  }
+  if (signedOut) {
+    pendingRoute = null;
+    pendingGame = null;
+    pendingDraft = null;
+    pendingCreation = null;
+    afterLogin = false;
+    history.replaceState({}, "", "/");
+  } else if (session && pendingRoute) {
+    history.replaceState({}, "", pendingRoute);
+    pendingRoute = null;
+  }
   if (changed || !session) {
     chat.close();
     teamsVersion += 1;
@@ -133,13 +155,19 @@ function setSession(session) {
   renderFilters();
   renderGames();
   $("own-nickname").textContent = session?.user.nickname || "";
+  renderRoute();
   if (session) refreshInbox();
-  if (session && location.pathname === "/friends") loadFriends();
-  if (state.card) renderCard(state.card);
-  if (isTournamentPath(location.pathname)) tournamentPages.render(location.pathname);
+  if (resumeDraft) {
+    openAuth("login");
+    formMessage("auth-message", "Сессия завершилась. Войди снова — название команды и выбор игры сохранены.", true);
+  }
+  if (signedOut) $("guest-actions").querySelector('[data-auth="login"]').focus();
 }
 
 function renderAccount() {
+  document.querySelectorAll("[data-members-only]").forEach((element) => {
+    element.hidden = !state.session;
+  });
   $("session-loading").hidden = state.sessionStatus !== "loading";
   $("guest-actions").hidden = state.sessionStatus === "loading" || Boolean(state.session);
   $("user-actions").hidden = !state.session;
@@ -170,6 +198,7 @@ async function restoreSession() {
     } else {
       state.sessionStatus = "unavailable";
       renderAccount();
+      renderRoute();
       notice("Не удалось проверить вход. Попробуй ещё раз.", restoreSession);
       if (!state.session) {
         state.teamsStatus = "error";
@@ -250,6 +279,8 @@ function renderFilters() {
 
 function renderTeams() {
   const signedIn = Boolean(state.session);
+  $("home-title").textContent = signedIn ? "Мои команды" : "Любительские турниры";
+  $("create-team-button").hidden = !signedIn;
   const loading = state.teamsStatus === "loading" || state.sessionStatus === "loading";
   const error = state.teamsStatus === "error";
   const teams = signedIn ? state.teams.filter((team) => state.filter === "all" || team.game_code === state.filter) : [];
@@ -566,11 +597,11 @@ async function logout() {
   $("logout-button").disabled = true;
   try {
     await request("/api/v1/auth/logout", { method: "POST", csrf: state.session.csrf_token });
-    setSession(null);
+    setSession(null, { signedOut: true });
     notice();
     toast("Ты вышел из аккаунта.");
   } catch (error) {
-    if (error.status === 401) { setSession(null); notice(); }
+    if (error.status === 401) { setSession(null, { signedOut: true }); notice(); }
     else notice("Не удалось подтвердить выход. Попробуй ещё раз.", logout);
   } finally {
     $("logout-button").disabled = false;
@@ -1060,7 +1091,14 @@ function renderRoute() {
   setInboxOpen(false);
   cardVersion += 1;
   resetSentInvitations();
-  const path = location.pathname;
+  const requested = location.pathname;
+  const path = state.session || requested === "/" ? requested : "/";
+  if (requested !== "/" && !state.session && state.sessionStatus === "guest") {
+    pendingRoute = location.pathname + location.search + location.hash;
+    history.replaceState({}, "", "/");
+    openAuth("login");
+    formMessage("auth-message", "Войди, чтобы открыть страницу.", true);
+  }
   const match = path.match(/^\/teams\/([0-9a-f-]{36})$/i);
   if (!match) state.card = null;
   $("teams-page").hidden = path !== "/";
@@ -1072,9 +1110,11 @@ function renderRoute() {
     if (link.dataset.nav === activeNav) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   });
-  const title = { teams: "Мои команды", games: "Игры", tournaments: "Турниры", friends: "Друзья" }[activeNav];
+  const title = state.session
+    ? { teams: "Мои команды", games: "Игры", tournaments: "Турниры", friends: "Друзья" }[activeNav]
+    : "Любительские турниры";
   const section = { teams: "Командная площадка", games: "Каталог дисциплин", tournaments: "Турниры", friends: "Друзья" }[activeNav];
-  $("topbar-section").textContent = match ? "Команда / Состав" : section;
+  $("topbar-section").textContent = state.session ? (match ? "Команда / Состав" : section) : "Любительские турниры";
   document.title = `${title} — OpenTournament`;
   tournamentPages.render(path);
   if (match) loadCard(match[1]);
@@ -1104,6 +1144,9 @@ document.addEventListener("keydown", (event) => {
 });
 document.querySelectorAll("[data-auth]").forEach((button) => button.addEventListener("click", () => { afterLogin = false; openAuth(button.dataset.auth); }));
 document.querySelectorAll("[data-auth-mode]").forEach((button) => button.addEventListener("click", () => setAuthMode(button.dataset.authMode)));
+$("auth-dialog").addEventListener("close", () => {
+  if (!state.session) pendingRoute = null;
+});
 document.querySelectorAll("[data-create]").forEach((button) => button.addEventListener("click", () => startCreate()));
 document.querySelectorAll("[data-close]").forEach((button) => button.addEventListener("click", () => $(button.dataset.close).close()));
 document.querySelectorAll("dialog").forEach((dialog) => dialog.addEventListener("cancel", (event) => { if (dialog.querySelector("form").dataset.pending === "true") event.preventDefault(); }));

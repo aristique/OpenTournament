@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#10131b">
   <meta name="description" content="OpenTournament — твоя команда для CS2, Dota 2 и VALORANT.">
-  <title>Мои команды — OpenTournament</title>
+  <title>Любительские турниры — OpenTournament</title>
   <link rel="icon" href="/assets/mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/assets/styles.css">
   <script type="module" src="/assets/app.js"></script>
@@ -14,15 +14,15 @@
 <a class="skip-link" href="#main">К содержимому</a>
 <aside class="sidebar" aria-label="Навигация">
   <a class="brand" href="/" data-route aria-label="OpenTournament — главная"><img src="/assets/mark.svg" width="35" height="35" alt=""><span>OPEN<span class="brand-light">TOURNAMENT</span></span></a>
-  <div class="nav-label">Твоя площадка</div>
-  <nav class="main-nav" aria-label="Главное меню">
+  <div class="nav-label" data-members-only hidden>Твоя площадка</div>
+  <nav class="main-nav" aria-label="Главное меню" data-members-only hidden>
     <a href="/" data-route data-nav="teams"><svg class="icon"><use href="/assets/icons.svg#users"></use></svg>Мои команды<span class="nav-dot"></span></a>
     <a href="/games" data-route data-nav="games"><svg class="icon"><use href="/assets/icons.svg#grid"></use></svg>Игры</a>
     <a href="/tournaments" data-route data-nav="tournaments"><svg class="icon"><use href="/assets/icons.svg#trophy"></use></svg>Турниры</a>
     <a href="/friends" data-route data-nav="friends"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#user"></use></svg>Друзья</a>
   </nav>
-  <div class="sidebar-divider"></div><div class="nav-label">Дисциплины</div>
-  <div class="sidebar-games"><a href="/games" data-route><span class="game-mini" data-game="cs2"><img src="/assets/games/cs2-logo.png" width="18" height="18" alt=""></span>Counter-Strike 2</a><a href="/games" data-route><span class="game-mini" data-game="dota2"><img src="/assets/games/dota2-logo.png" width="18" height="18" alt=""></span>Dota 2</a><a href="/games" data-route><span class="game-mini" data-game="valorant"><img src="/assets/games/valorant-logo.svg" width="18" height="18" alt=""></span>VALORANT</a></div>
+  <div class="sidebar-divider" data-members-only hidden></div><div class="nav-label" data-members-only hidden>Дисциплины</div>
+  <div class="sidebar-games" data-members-only hidden><a href="/games" data-route><span class="game-mini" data-game="cs2"><img src="/assets/games/cs2-logo.png" width="18" height="18" alt=""></span>Counter-Strike 2</a><a href="/games" data-route><span class="game-mini" data-game="dota2"><img src="/assets/games/dota2-logo.png" width="18" height="18" alt=""></span>Dota 2</a><a href="/games" data-route><span class="game-mini" data-game="valorant"><img src="/assets/games/valorant-logo.svg" width="18" height="18" alt=""></span>VALORANT</a></div>
   <div class="sidebar-bottom"><span class="sidebar-motif" aria-hidden="true">[ OT ]</span><p>Одна игра.<br>Своя команда.</p><small>OPEN TOURNAMENT</small></div>
 </aside>
 <div class="app-shell">
@@ -50,7 +50,7 @@
   <main id="main" tabindex="-1">
     <div id="global-notice" class="notice" role="status" hidden><p></p><button class="button button-outline button-small" id="notice-retry">Повторить</button></div>
     <section id="teams-page">
-      <div class="page-heading"><div><div class="eyebrow">OPEN TOURNAMENT / КОМАНДЫ</div><h1>Мои команды<span class="title-dot">.</span></h1><p class="page-subtitle">Своя игра. Свой состав. Твой следующий шаг.</p></div><button class="button button-primary" id="create-team-button" data-create><svg class="icon"><use href="/assets/icons.svg#plus"></use></svg>Создать команду</button></div>
+      <div class="page-heading"><div><div class="eyebrow">OPEN TOURNAMENT</div><h1><span id="home-title">Любительские турниры</span><span class="title-dot">.</span></h1><p class="page-subtitle">Своя игра. Свой состав. Твой следующий шаг.</p></div><button class="button button-primary" id="create-team-button" data-create hidden><svg class="icon"><use href="/assets/icons.svg#plus"></use></svg>Создать команду</button></div>
       <section class="intro-panel" id="intro-panel" aria-labelledby="intro-title">
         <div class="intro-copy"><span class="eyebrow">КОМАНДНАЯ ИГРА НАЧИНАЕТСЯ ЗДЕСЬ</span><h2 id="intro-title">Сначала —<br>твоя команда.</h2><p>Выбери дисциплину, придумай название<br class="desktop-break"> и займи место капитана.</p><button class="button button-light" data-create>Начать с команды<svg class="icon"><use href="/assets/icons.svg#arrow"></use></svg></button></div>
         <div class="intro-art" aria-hidden="true"><span class="art-coordinate">OPENTOURNAMENT / СОСТАВ</span><div class="squad-diagram"><div class="squad-node"><svg class="icon"><use href="/assets/icons.svg#crown"></use></svg><span>КАПИТАН</span></div><div class="squad-line"></div><div class="squad-positions"><span>02</span><span>03</span><span>04</span><span>05</span></div></div><span class="art-caption">5 ИГРОКОВ · ОДНА КОМАНДА</span></div>
@@ -60,7 +60,7 @@
       <div id="teams-error" class="state-panel error-state" role="alert" hidden><svg class="icon"><use href="/assets/icons.svg#signal"></use></svg><h3>Команды пока недоступны</h3><p id="teams-error-text"></p><button id="teams-retry" class="button button-outline">Попробовать ещё раз</button></div>
       <div id="teams-empty" class="state-panel empty-state" hidden><div class="empty-emblem" aria-hidden="true"><svg class="icon"><use href="/assets/icons.svg#users"></use></svg></div><h3 id="empty-title">Здесь будут твои команды</h3><p id="empty-text">Войди в аккаунт или создай новый, чтобы начать.</p><button id="empty-action" class="button button-outline" data-create>Создать первую команду<svg class="icon"><use href="/assets/icons.svg#arrow"></use></svg></button></div>
       <div id="teams-grid" class="teams-grid"></div>
-      <div class="section-toolbar disciplines-heading"><div class="section-title"><h2>Выбери свою игру</h2></div><a class="text-link" href="/games" data-route>Все игры<svg class="icon"><use href="/assets/icons.svg#arrow"></use></svg></a></div>
+      <div class="section-toolbar disciplines-heading"><div class="section-title"><h2>Выбери свою игру</h2></div><a class="text-link" href="/games" data-route data-members-only hidden>Все игры<svg class="icon"><use href="/assets/icons.svg#arrow"></use></svg></a></div>
       <div id="home-games-loading" class="catalogue-loading" role="status">Загружаем игры…</div><div id="home-games" class="games-grid"></div><div id="games-notice" class="notice" role="status" hidden><p>Не удалось загрузить игры.</p><button class="button button-outline button-small" data-reload-games>Обновить</button></div>
     </section>
     <section id="friends-page" hidden>
