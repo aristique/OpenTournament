@@ -16,6 +16,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from starlette.concurrency import run_in_threadpool
 
 from services.common.match_result import SeriesResult
+from services.common.request_logging import configure_request_logging, get_request_id
 from services.common.service_client import ServiceError
 from services.match_service.completion import publish_completions
 from services.match_service.database import (
@@ -84,7 +85,7 @@ def create_app() -> FastAPI:
                 "code": error.code,
                 "message": error.message,
                 "details": {},
-                "request_id": str(uuid4()),
+                "request_id": get_request_id(),
             },
         )
 
@@ -159,4 +160,5 @@ def create_app() -> FastAPI:
                 connection, tournament_id, match_id, command, request_id or uuid4()
             )
 
+    configure_request_logging(app, "match-service")
     return app

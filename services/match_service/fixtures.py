@@ -1,7 +1,7 @@
 from hashlib import sha256
 from random import SystemRandom
 from typing import Literal, Self
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import select
@@ -9,6 +9,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.engine import Connection
 
 from services.common.match_result import SeriesResult
+from services.common.request_logging import get_request_id
 from services.common.service_client import ServiceError
 from services.match_service.bracket import (
     Bracket,
@@ -143,7 +144,7 @@ def ensure_bracket(connection: Connection, tournament_id: UUID, command: CreateB
                 {team.team_id: team.team_name for team in document.teams},
                 None,
                 {},
-                uuid4(),
+                UUID(get_request_id()),
             )
         existing = connection.execute(query).one()
     if existing.request_hash != request_hash:

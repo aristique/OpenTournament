@@ -31,6 +31,7 @@ from starlette.middleware.base import RequestResponseEndpoint
 
 from services.common.email_address import EmailAddress
 from services.common.nickname import Nickname
+from services.common.request_logging import configure_request_logging, get_request_id
 from services.common.service_client import IdentityContext
 from services.identity_service.database import (
     SchemaNotReadyError,
@@ -224,7 +225,7 @@ def create_app() -> FastAPI:
             code="session_invalid",
             message="Войдите в учётную запись.",
             details={},
-            request_id=str(uuid4()),
+            request_id=get_request_id(),
         )
         return JSONResponse(status_code=401, content=error.model_dump())
 
@@ -234,7 +235,7 @@ def create_app() -> FastAPI:
             code="http_error",
             message="HTTP-запрос не может быть обработан.",
             details={},
-            request_id=str(uuid4()),
+            request_id=get_request_id(),
         )
         return JSONResponse(
             status_code=exc.status_code, content=error.model_dump(), headers=exc.headers
@@ -255,7 +256,7 @@ def create_app() -> FastAPI:
             code="validation_error",
             message="Проверьте данные запроса.",
             details=details,
-            request_id=str(uuid4()),
+            request_id=get_request_id(),
         )
         return JSONResponse(status_code=422, content=response.model_dump())
 
@@ -265,7 +266,7 @@ def create_app() -> FastAPI:
             code="csrf_failed",
             message="Запрос не прошёл проверку источника.",
             details={},
-            request_id=str(uuid4()),
+            request_id=get_request_id(),
         )
         return JSONResponse(status_code=403, content=error.model_dump())
 
@@ -275,7 +276,7 @@ def create_app() -> FastAPI:
             code="rate_limited",
             message="Слишком много попыток. Повторите позже.",
             details={},
-            request_id=str(uuid4()),
+            request_id=get_request_id(),
         )
         return JSONResponse(
             status_code=429,
@@ -286,7 +287,7 @@ def create_app() -> FastAPI:
     @app.exception_handler(InvalidHashError)
     @app.exception_handler(VerificationError)
     async def invalid_stored_hash(_: Request, exc: Exception) -> JSONResponse:
-        request_id = str(uuid4())
+        request_id = get_request_id()
         logging.getLogger(__name__).error(
             "Credential verification failed; request_id=%s; error_type=%s",
             request_id,
@@ -307,7 +308,7 @@ def create_app() -> FastAPI:
             isinstance(exc, ProgrammingError)
             and isinstance(exc.orig, (UndefinedTable, UndefinedColumn))
         )
-        request_id = str(uuid4())
+        request_id = get_request_id()
         logging.getLogger(__name__).log(
             logging.WARNING if unavailable else logging.ERROR,
             "Database error; request_id=%s; error_type=%s",
@@ -391,7 +392,7 @@ def create_app() -> FastAPI:
                 if email_taken
                 else "Этот никнейм уже занят.",
                 details={field: "already_exists"},
-                request_id=str(uuid4()),
+                request_id=get_request_id(),
             )
             return JSONResponse(status_code=409, content=response.model_dump())
         return Account.model_validate(row)
@@ -433,7 +434,7 @@ def create_app() -> FastAPI:
                 code="invalid_credentials",
                 message="Неверная почта или пароль.",
                 details={},
-                request_id=str(uuid4()),
+                request_id=get_request_id(),
             )
             return JSONResponse(status_code=401, content=error.model_dump())
         secret = secrets.token_urlsafe(32)
@@ -528,7 +529,7 @@ def create_app() -> FastAPI:
                 code="csrf_failed",
                 message="Запрос не прошёл проверку источника.",
                 details={},
-                request_id=str(uuid4()),
+                request_id=get_request_id(),
             )
             return JSONResponse(status_code=403, content=error.model_dump())
         secret = request.cookies[SESSION_COOKIE_NAME]
@@ -638,7 +639,7 @@ def create_app() -> FastAPI:
             code=exc.code,
             message=exc.message,
             details={},
-            request_id=str(uuid4()),
+            request_id=get_request_id(),
         )
         return JSONResponse(status_code=exc.status, content=error.model_dump())
 
@@ -730,4 +731,5 @@ def create_app() -> FastAPI:
             ).mappings()
             return [PlayerReference.model_validate(row) for row in rows]
 
+    configure_request_logging(app, "identity-service")
     return app

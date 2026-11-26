@@ -22,6 +22,7 @@ from starlette.middleware.base import RequestResponseEndpoint
 
 from services.common.browser_security import configured_origins, source_is_allowed
 from services.common.nickname import Nickname
+from services.common.request_logging import configure_request_logging, get_request_id
 from services.common.service_client import IdentityContext, ServiceError
 from services.team_service.database import (
     SchemaNotReadyError,
@@ -138,7 +139,7 @@ def create_app() -> FastAPI:
 
     @app.exception_handler(ServiceError)
     async def rejected(_: Request, exc: ServiceError) -> JSONResponse:
-        request_id = str(uuid4())
+        request_id = get_request_id()
         if exc.status >= 500:
             logging.getLogger(__name__).warning(
                 "Dependency error; service=team-service; request_id=%s; code=%s",
@@ -173,7 +174,7 @@ def create_app() -> FastAPI:
                 "code": "validation_error",
                 "message": "Проверьте данные запроса.",
                 "details": details,
-                "request_id": str(uuid4()),
+                "request_id": get_request_id(),
             },
         )
 
@@ -186,7 +187,7 @@ def create_app() -> FastAPI:
                 "code": "http_error",
                 "message": "HTTP-запрос не может быть обработан.",
                 "details": {},
-                "request_id": str(uuid4()),
+                "request_id": get_request_id(),
             },
         )
 
@@ -197,7 +198,7 @@ def create_app() -> FastAPI:
             isinstance(exc, ProgrammingError)
             and isinstance(exc.orig, (UndefinedTable, UndefinedColumn))
         )
-        request_id = str(uuid4())
+        request_id = get_request_id()
         logging.getLogger(__name__).log(
             logging.WARNING if unavailable else logging.ERROR,
             "Database error; service=team-service; request_id=%s; error_type=%s",
@@ -425,4 +426,5 @@ def create_app() -> FastAPI:
             require_current_schema(connection)
             return decide_invitation(connection, invitation_id, person.user_id, status)
 
+    configure_request_logging(app, "team-service")
     return app

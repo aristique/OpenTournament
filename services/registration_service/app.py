@@ -1,14 +1,12 @@
 import asyncio
-import json
 import logging
 import os
 import re
 import secrets
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime
 from typing import Annotated, Literal
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from fastapi import Depends, FastAPI, Header, Request, Response, Security
 from fastapi.exceptions import RequestValidationError
@@ -22,6 +20,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.middleware.base import RequestResponseEndpoint
 
 from services.common.browser_security import configured_origins, source_is_allowed
+from services.common.request_logging import configure_request_logging
 from services.common.service_client import IdentityContext, ServiceError
 from services.registration_service.database import (
     accepted_players,
@@ -111,28 +110,9 @@ def create_app() -> FastAPI:
 
     @app.middleware("http")
     async def prepare_response(request: Request, call_next: RequestResponseEndpoint) -> Response:
-        request.state.request_id = str(uuid4())
         response = await call_next(request)
-        response.headers["X-Request-ID"] = request.state.request_id
         response.headers["Cache-Control"] = "no-store"
         response.headers["Vary"] = "Cookie"
-        if request.url.path.startswith("/api/"):
-            logger = logging.getLogger("uvicorn.error")
-            level = logging.WARNING if response.status_code >= 500 else logging.INFO
-            logger.log(
-                level,
-                json.dumps(
-                    {
-                        "timestamp": datetime.now(UTC).isoformat(),
-                        "level": logging.getLevelName(level),
-                        "service": SERVICE_NAME,
-                        "request_id": request.state.request_id,
-                        "message": "Entry API request",
-                        "method": request.method,
-                        "status": response.status_code,
-                    }
-                ),
-            )
         return response
 
     def error_response(
@@ -315,4 +295,5 @@ def create_app() -> FastAPI:
         with engine.begin() as connection:
             return withdraw(connection, policy, entry_id, player.user_id)
 
+    configure_request_logging(app, "registration-service")
     return app

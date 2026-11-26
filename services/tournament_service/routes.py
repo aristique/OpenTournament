@@ -3,7 +3,7 @@ import os
 import re
 import secrets
 from typing import Annotated
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Path, Request, Security
 from fastapi.security import APIKeyCookie
@@ -269,7 +269,6 @@ def create_router(engine: Engine) -> APIRouter:
             headers={
                 "X-Service-Token": match_token,
                 "Content-Type": "application/json",
-                "X-Request-ID": str(uuid4()),
             },
         )
         try:

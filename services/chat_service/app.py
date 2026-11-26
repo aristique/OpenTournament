@@ -7,7 +7,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from typing import Annotated
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from fastapi import Depends, FastAPI, Header, Request, Response, Security
 from fastapi.exceptions import RequestValidationError
@@ -33,6 +33,7 @@ from services.chat_service.conversations import (
 )
 from services.chat_service.database import database_url, direct_chats, messages
 from services.common.browser_security import configured_origins, source_is_allowed
+from services.common.request_logging import configure_request_logging
 from services.common.service_client import IdentityContext, ServiceClient, ServiceError, error_code
 
 SERVICE_NAME = "chat-service"
@@ -95,9 +96,7 @@ def create_app() -> FastAPI:
 
     @app.middleware("http")
     async def prepare_response(request: Request, call_next: RequestResponseEndpoint) -> Response:
-        request.state.request_id = str(uuid4())
         response = await call_next(request)
-        response.headers["X-Request-ID"] = request.state.request_id
         response.headers["Cache-Control"] = "no-store"
         response.headers["Vary"] = "Cookie"
         return response
@@ -236,4 +235,5 @@ def create_app() -> FastAPI:
         with engine.begin() as connection:
             return send_team(connection, team_id, player, draft)
 
+    configure_request_logging(app, "chat-service")
     return app

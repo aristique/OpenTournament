@@ -4,7 +4,6 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from functools import partial
 from threading import Event
-from uuid import uuid4
 
 from fastapi import FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -17,6 +16,7 @@ from starlette.middleware.base import RequestResponseEndpoint
 
 from services.common.completion_event import TournamentCompleted
 from services.common.completion_queue import QUEUE, consume_events
+from services.common.request_logging import configure_request_logging, get_request_id
 from services.common.service_client import ServiceError
 from services.tournament_service.completion import apply_completion, create_audience_router
 from services.tournament_service.database import completion_inbox, database_url, games, tournaments
@@ -77,7 +77,7 @@ def create_app() -> FastAPI:
 
     @app.exception_handler(ServiceError)
     async def service_error(_: Request, exc: ServiceError) -> JSONResponse:
-        request_id = str(uuid4())
+        request_id = get_request_id()
         if exc.status >= 500:
             logging.getLogger(__name__).warning(
                 "Dependency error; service=tournament-service; request_id=%s; code=%s",
@@ -99,13 +99,13 @@ def create_app() -> FastAPI:
             code="validation_error",
             message="Проверьте настройки турнира.",
             details=details,
-            request_id=str(uuid4()),
+            request_id=get_request_id(),
         )
         return JSONResponse(status_code=422, content=error.model_dump())
 
     @app.exception_handler(SQLAlchemyError)
     async def database_unavailable(_: Request, exc: Exception) -> JSONResponse:
-        request_id = str(uuid4())
+        request_id = get_request_id()
         logging.getLogger(__name__).warning(
             "Database unavailable; request_id=%s; error_type=%s",
             request_id,
@@ -156,8 +156,9 @@ def create_app() -> FastAPI:
             code="game_not_found",
             message="Игра не найдена.",
             details={"game_code": code},
-            request_id=str(uuid4()),
+            request_id=get_request_id(),
         )
         return JSONResponse(status_code=404, content=error.model_dump())
 
+    configure_request_logging(app, "tournament-service")
     return app

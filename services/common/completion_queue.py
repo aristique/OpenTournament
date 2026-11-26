@@ -9,6 +9,7 @@ from pika.exceptions import AMQPError
 from sqlalchemy.exc import SQLAlchemyError
 
 from services.common.event_envelope import EventEnvelope
+from services.common.request_logging import bind_request_id
 from services.common.service_client import ServiceError
 
 EXCHANGE = "opentournament.events"
@@ -71,9 +72,18 @@ def publish_event(channel: BlockingChannel, routing_key: str, event: EventEnvelo
         ),
         mandatory=True,
     )
+    with bind_request_id(str(event.request_id)):
+        logger.info(
+            "Event published",
+            extra={
+                "event_id": str(event.event_id),
+                "event_type": event.event_type,
+                "routing_key": routing_key,
+            },
+        )
 
 
-def consume_events[E](
+def consume_events[E: EventEnvelope](
     queue: str, stop: Event, parse: Callable[[bytes], E], process: Callable[[E], None]
 ) -> None:
     while not stop.is_set():
@@ -89,22 +99,39 @@ def consume_events[E](
                     try:
                         if len(body) > 16_384:
                             raise ValueError("Event exceeds the size limit")
-                        process(parse(body))
+                        event = parse(body)
                     except ValueError:
                         logger.warning("Invalid event in %s", queue)
                         channel.basic_reject(delivery.delivery_tag, requeue=False)
-                    except ServiceError as error:
-                        if error.status < 500:
-                            logger.warning("Event rejected by %s: %s", queue, error.code)
+                        continue
+                    with bind_request_id(str(event.request_id)):
+                        try:
+                            process(event)
+                        except ValueError:
+                            logger.warning("Invalid event in %s", queue)
                             channel.basic_reject(delivery.delivery_tag, requeue=False)
-                        else:
+                        except ServiceError as error:
+                            if error.status < 500:
+                                logger.warning("Event rejected by %s: %s", queue, error.code)
+                                channel.basic_reject(delivery.delivery_tag, requeue=False)
+                            else:
+                                logger.warning("Event will retry in %s: %s", queue, error.code)
+                                channel.basic_nack(delivery.delivery_tag, requeue=True)
+                                broker.sleep(1)
+                        except SQLAlchemyError:
+                            logger.warning("Event will retry after database failure in %s", queue)
                             channel.basic_nack(delivery.delivery_tag, requeue=True)
                             broker.sleep(1)
-                    except SQLAlchemyError:
-                        channel.basic_nack(delivery.delivery_tag, requeue=True)
-                        broker.sleep(1)
-                    else:
-                        channel.basic_ack(delivery.delivery_tag)
+                        else:
+                            channel.basic_ack(delivery.delivery_tag)
+                            logger.info(
+                                "Event processed",
+                                extra={
+                                    "event_id": str(event.event_id),
+                                    "event_type": event.event_type,
+                                    "queue": queue,
+                                },
+                            )
         except (AMQPError, OSError) as error:
             logger.warning(
                 "RabbitMQ consumer for %s will reconnect: %s", queue, type(error).__name__

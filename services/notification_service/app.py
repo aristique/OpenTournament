@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 from functools import partial
 from threading import Event
 from typing import Annotated
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from fastapi import Depends, FastAPI, Header, Request, Response, Security
 from fastapi.responses import JSONResponse
@@ -20,6 +20,7 @@ from starlette.middleware.base import RequestResponseEndpoint
 
 from services.common.browser_security import configured_origins, source_is_allowed
 from services.common.completion_queue import NOTIFICATION_QUEUE, consume_events
+from services.common.request_logging import configure_request_logging, get_request_id
 from services.common.service_client import IdentityContext, ServiceClient, ServiceError
 from services.notification_service.database import database_url, notifications
 from services.notification_service.inbox import (
@@ -90,7 +91,7 @@ def create_app() -> FastAPI:
                 "code": error.code,
                 "message": error.message,
                 "details": {},
-                "request_id": str(uuid4()),
+                "request_id": get_request_id(),
             },
         )
 
@@ -153,4 +154,5 @@ def create_app() -> FastAPI:
         with engine.begin() as connection:
             mark_read(connection, person.user_id, event_id)
 
+    configure_request_logging(app, "notification-service")
     return app
