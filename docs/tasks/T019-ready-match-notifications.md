@@ -29,7 +29,7 @@
 
 ## Основные части кода
 
-- `services/match_service/readiness.py` определяет новые готовые пары, сохраняет события и отправляет их через брокер.
+- `services/match_service/readiness.py` определяет новые готовые пары. В T020 сохранение и отправка событий через брокер вынесены в общий `services/match_service/events.py`.
 - `services/common/match_ready_event.py` описывает данные события. Получатель проверяет их перед обработкой.
 - `services/tournament_service/completion.py` определяет адресатов по зафиксированным составам выбранных команд.
 - `services/notification_service/inbox.py` сохраняет персональные уведомления и возвращает их через API.

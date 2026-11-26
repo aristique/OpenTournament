@@ -4,6 +4,7 @@ from uuid import UUID
 from sqlalchemy import func, insert, select, update
 from sqlalchemy.engine import Connection
 
+from services.common.match_corrected_event import MatchCorrectionDetails
 from services.common.match_result import CorrectionInput, ScoreInput, SeriesResult
 from services.common.service_client import ServiceError
 from services.match_service.bracket import Bracket, FromMatch, Match, Seed, Source
@@ -13,6 +14,7 @@ from services.match_service.database import (
     result_history,
     series_results,
 )
+from services.match_service.events import enqueue_correction
 from services.match_service.fixtures import BracketView, Slot, read_bracket
 from services.match_service.readiness import enqueue_ready_matches
 
@@ -258,6 +260,27 @@ def correct_score(
         .mappings()
         .one()
     )
+    current = SeriesResult.model_validate(row)
+    left, right = graph.participants(match_id, winners)
+    assert left is not None and right is not None
+    team_names = {team.team_id: team.team_name for team in drawn.teams}
+    enqueue_correction(
+        connection,
+        tournament_id,
+        MatchCorrectionDetails.model_validate(
+            {
+                "match_id": match_id,
+                "best_of": graph.match(match_id).best_of,
+                "left_team_id": left,
+                "left_team_name": team_names[left],
+                "right_team_id": right,
+                "right_team_name": team_names[right],
+                "previous_result": previous,
+                "result": current,
+            }
+        ),
+        request_id,
+    )
     updated_winners = {**winners, match_id: winner}
     enqueue_ready_matches(
         connection,
@@ -269,4 +292,4 @@ def correct_score(
         request_id,
     )
     report_champion(connection, tournament_id, graph, updated_winners, request_id)
-    return SeriesResult.model_validate(row)
+    return current

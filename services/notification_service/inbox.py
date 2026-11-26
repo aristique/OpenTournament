@@ -7,13 +7,14 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.engine import Connection, Engine
 
 from services.common.completion_event import CompletionAudience, TournamentCompleted
+from services.common.match_corrected_event import MatchCorrected, MatchCorrectionDetails
 from services.common.match_ready_event import MatchReady, ReadyMatchDetails
 from services.common.registration_event import EntryDecisionDetails, RegistrationDecided
 from services.common.service_client import ServiceClient, ServiceError
 from services.notification_service.database import notifications
 
 PAGE_SIZE = 25
-NotificationEvent = TournamentCompleted | RegistrationDecided | MatchReady
+NotificationEvent = TournamentCompleted | RegistrationDecided | MatchReady | MatchCorrected
 
 
 class Notification(BaseModel):
@@ -23,6 +24,7 @@ class Notification(BaseModel):
     champion_name: str | None
     entry_decision: EntryDecisionDetails | None
     match_ready: ReadyMatchDetails | None
+    match_correction: MatchCorrectionDetails | None
     created_at: datetime
     read_at: datetime | None
 
@@ -62,13 +64,17 @@ def deliver_notification(
 
 
 def tournament_entries(
-    tournament: ServiceClient, token: str, event: TournamentCompleted | MatchReady
+    tournament: ServiceClient, token: str, event: TournamentCompleted | MatchReady | MatchCorrected
 ) -> list[dict[str, object]]:
     path = (
         f"/internal/v1/tournaments/{event.aggregate_id}/launches/{event.payload.launch_id}/audience"
     )
+    match = None
     if isinstance(event, MatchReady):
         match = event.payload.match_ready
+    elif isinstance(event, MatchCorrected):
+        match = event.payload.match_correction
+    if match is not None:
         path += f"?team_ids={match.left_team_id}&team_ids={match.right_team_id}"
     status, body = tournament.request(
         path,
@@ -84,11 +90,12 @@ def tournament_entries(
             pass
     if audience is None:
         raise ServiceError(503, "audience_unavailable", "Не удалось получить список участников.")
-    details = (
-        {"match_ready": event.payload.match_ready.model_dump(mode="json")}
-        if isinstance(event, MatchReady)
-        else {"champion_name": event.payload.champion_name}
-    )
+    if isinstance(event, TournamentCompleted):
+        details: dict[str, object] = {"champion_name": event.payload.champion_name}
+    elif isinstance(event, MatchReady):
+        details = {"match_ready": event.payload.match_ready.model_dump(mode="json")}
+    else:
+        details = {"match_correction": event.payload.match_correction.model_dump(mode="json")}
     return [
         {
             "event_id": event.event_id,
@@ -116,6 +123,7 @@ def read_inbox(connection: Connection, recipient: UUID, before: UUID | None) -> 
         notifications.c.champion_name,
         notifications.c.entry_decision,
         notifications.c.match_ready,
+        notifications.c.match_correction,
         notifications.c.created_at,
         notifications.c.read_at,
     ).where(scope)

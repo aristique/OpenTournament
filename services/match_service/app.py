@@ -26,8 +26,8 @@ from services.match_service.database import (
     result_history,
     series_results,
 )
+from services.match_service.events import publish_match_events
 from services.match_service.fixtures import BracketView, CreateBracket, ensure_bracket
-from services.match_service.readiness import publish_ready_matches
 from services.match_service.results import (
     CorrectScore,
     RecordScore,
@@ -56,7 +56,7 @@ def create_app() -> FastAPI:
             while not stop.is_set():
                 try:
                     await run_in_threadpool(publish_completions, engine)
-                    await run_in_threadpool(publish_ready_matches, engine)
+                    await run_in_threadpool(publish_match_events, engine)
                 except (AMQPError, OSError, SQLAlchemyError) as error:
                     logging.getLogger(__name__).warning(
                         "Match event publishing will retry: %s", type(error).__name__

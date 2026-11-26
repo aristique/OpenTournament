@@ -50,8 +50,11 @@ export function setupNotifications({ getSession, onCount, onError }) {
     const summary = document.createElement("p");
     summary.className = "muted small";
     const decision = item.entry_decision;
-    const match = item.match_ready;
-    if (match) {
+    const correction = item.match_correction;
+    const match = item.match_ready || correction;
+    if (correction) {
+      summary.textContent = `Счёт исправлен · ${match.match_id} · BO${match.best_of}`;
+    } else if (match) {
       summary.textContent = `Матч готов · ${match.match_id} · BO${match.best_of}`;
     } else {
       summary.textContent = decision
@@ -65,10 +68,19 @@ export function setupNotifications({ getSession, onCount, onError }) {
         textContent: `${match.left_team_name} — ${match.right_team_name}`,
       }));
     }
-    if (decision?.reason) {
+    if (correction) {
+      const before = correction.previous_result;
+      const after = correction.result;
+      const score = document.createElement("p");
+      score.className = "muted small";
+      score.textContent = `${before.left_score}:${before.right_score} → ${after.left_score}:${after.right_score}`;
+      entry.append(score);
+    }
+    const reasonText = correction?.result.reason || decision?.reason;
+    if (reasonText) {
       const reason = document.createElement("p");
       reason.className = "muted small";
-      reason.textContent = decision.reason;
+      reason.textContent = reasonText;
       entry.append(reason);
     }
     if (!item.read_at) {

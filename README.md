@@ -78,6 +78,7 @@ python -m venv .venv
 - [Уведомления об итогах турнира](docs/tasks/T017-result-notifications.md)
 - [Уведомления о решениях по заявкам](docs/tasks/T018-registration-notifications.md)
 - [Уведомления о готовых матчах](docs/tasks/T019-ready-match-notifications.md)
+- [Уведомления об исправлении счёта](docs/tasks/T020-correction-notifications.md)
 - [Заявки на участие в турнире](docs/tasks/T009-tournament-entries.md)
 - [Создание и публикация турниров](docs/tasks/T008-tournament-publication.md)
 - [Друзья и приглашения по никнейму](docs/tasks/T007a-friends-and-nicknames.md)

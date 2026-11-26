@@ -46,6 +46,7 @@ completion_outbox = Table(
     Column("event_id", Uuid, nullable=False, unique=True, server_default=func.gen_random_uuid()),
     Column("request_id", Uuid, nullable=False, server_default=func.gen_random_uuid()),
 )
+# The existing table now holds both ready-match and correction events.
 ready_outbox = Table(
     "ready_outbox",
     metadata,
