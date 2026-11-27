@@ -20,12 +20,17 @@ from services.common.service_client import (
     error_code,
 )
 from services.tournament_service.tournaments import (
+    CancelTournament,
+    RegistrationSchedule,
     Tournament,
     TournamentSettings,
+    begin_cancellation,
     begin_launch,
+    confirm_cancellation,
     confirm_launch,
     confirm_registration_closed,
     create_draft,
+    extend_registration,
     get_tournament,
     list_tournaments,
     publish_draft,
@@ -126,6 +131,18 @@ def create_router(engine: Engine) -> APIRouter:
         with engine.begin() as connection:
             return update_draft(connection, tournament_id, player.user_id, command)
 
+    @router.post(
+        "/me/tournaments/{tournament_id}/extend-registration",
+        dependencies=[Depends(browser_write)],
+    )
+    def extend(
+        tournament_id: UUID,
+        command: RegistrationSchedule,
+        player: Annotated[IdentityContext, Depends(authorised_write)],
+    ) -> Tournament:
+        with engine.begin() as connection:
+            return extend_registration(connection, tournament_id, player.user_id, command)
+
     @router.post("/me/tournaments/{tournament_id}/publish", dependencies=[Depends(browser_write)])
     def publish(
         tournament_id: UUID,
@@ -175,6 +192,34 @@ def create_router(engine: Engine) -> APIRouter:
             if current.status != "registration_open":
                 return current
             return confirm_registration_closed(connection, current, snapshot_id)
+
+    @router.post("/me/tournaments/{tournament_id}/cancel", dependencies=[Depends(browser_write)])
+    def cancel(
+        tournament_id: UUID,
+        command: CancelTournament,
+        player: Annotated[IdentityContext, Depends(authorised_write)],
+    ) -> Tournament:
+        with engine.begin() as connection:
+            current = begin_cancellation(connection, tournament_id, player.user_id, command)
+        if current.status == "cancelled":
+            return current
+        status, body = registration.request(
+            f"/internal/v1/tournaments/{tournament_id}/cancel",
+            data=b"{}",
+            headers={"Content-Type": "application/json", "X-Service-Token": registration_token},
+        )
+        confirmed_id = None
+        if status == 200:
+            try:
+                confirmed_id = snapshot_schema.validate_json(body)
+            except ValidationError:
+                pass
+        if confirmed_id != tournament_id:
+            raise ServiceError(
+                503, "dependency_unavailable", "Отмена пока не подтверждена. Повтори действие."
+            )
+        with engine.begin() as connection:
+            return confirm_cancellation(connection, tournament_id, player.user_id)
 
     @router.post("/me/tournaments/{tournament_id}/start", dependencies=[Depends(browser_write)])
     def start(

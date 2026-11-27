@@ -40,6 +40,7 @@ tournaments = Table(
     Column("registration_snapshot_id", Uuid),
     Column("launch_id", Uuid),
     Column("champion_id", Uuid),
+    Column("cancellation_reason", String(500)),
 )
 completion_inbox = Table(
     "completion_inbox",

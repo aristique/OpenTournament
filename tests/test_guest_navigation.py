@@ -1,10 +1,12 @@
 from collections.abc import Iterator
+from datetime import datetime, timedelta
 from typing import Any
 from uuid import uuid4
 
 import pytest
 from conftest import ComposeStack, compose_project
 from httpx2 import Client
+from test_tournament_entries import published_tournament
 
 browser_api = pytest.importorskip(
     "playwright.sync_api", reason="Browser checks require Playwright and Microsoft Edge"
@@ -210,6 +212,98 @@ def test_revocation_closes_creation_and_preserves_draft_after_login(
         expect(page.locator("#create-dialog")).to_be_visible()
         expect(page.locator("#team-name")).to_have_value("Preserved team")
         expect(page.locator('input[name="game_code"][value="dota2"]')).to_be_checked()
+
+
+def test_owner_extends_and_cancels_tournament_on_its_page(
+    browser: Any, account: tuple[Client, dict[str, str]]
+) -> None:
+    client, _ = account
+    tournament_id = published_tournament(client, team_capacity=4)
+    public = f"/api/v1/tournaments/{tournament_id}"
+    original = client.get(public).json()
+    deadline = datetime.fromisoformat(original["registration_deadline"]) + timedelta(hours=1)
+    with browser.new_context(timezone_id="UTC", viewport={"width": 390, "height": 844}) as context:
+        use_session(context, client)
+        page = context.new_page()
+        page.goto(ORIGIN + f"/tournaments/{tournament_id}")
+        expect(page.locator("#edit-registration-schedule")).to_be_visible()
+        page.locator("#edit-registration-schedule").click()
+        page.locator("#extended-deadline").fill(deadline.strftime("%Y-%m-%dT%H:%M"))
+        with page.expect_response(
+            lambda response: response.url.endswith("/extend-registration")
+        ) as saved:
+            page.locator("#registration-schedule-form button[type=submit]").click()
+        assert saved.value.status == 200, saved.value.text()
+        expect(page.locator("#registration-schedule-form")).to_be_hidden()
+        assert client.get(public).json()["starts_at"] == original["starts_at"]
+        page.reload()
+        expect(page.locator("#tournament-cancellation")).to_be_visible()
+        expect(page.locator("#cancel-published-tournament")).to_be_hidden()
+        page.locator("#tournament-cancellation summary").click()
+        page.locator("#tournament-cancellation-input").fill("Not enough teams")
+        page.locator("#cancel-published-tournament").click()
+        expect(page.locator("#tournament-status")).to_have_text("Турнир отменён")
+        expect(page.locator("#tournament-cancellation-reason")).to_contain_text("Not enough teams")
+        for identifier in (
+            "registration-schedule",
+            "tournament-cancellation",
+            "close-registration",
+            "start-tournament",
+        ):
+            expect(page.locator("#" + identifier)).to_be_hidden()
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+        page.reload()
+        expect(page.locator("#tournament-status")).to_have_text("Турнир отменён")
+
+
+def test_other_player_has_no_tournament_management_controls(
+    browser: Any, account: tuple[Client, dict[str, str]]
+) -> None:
+    owner, _ = account
+    tournament_id = published_tournament(owner)
+    with (
+        Client(
+            base_url=ORIGIN,
+            headers={"Origin": ORIGIN, "X-CSRF-Protection": "1"},
+            trust_env=False,
+            timeout=12,
+        ) as other,
+        browser.new_context() as context,
+    ):
+        create_account(other)
+        use_session(context, other)
+        page = context.new_page()
+        page.goto(ORIGIN + f"/tournaments/{tournament_id}")
+        expect(page.locator("#tournament-content")).to_be_visible()
+        expect(page.locator("#registration-schedule")).to_be_hidden()
+        expect(page.locator("#tournament-cancellation")).to_be_hidden()
+
+
+def test_tournament_cancellation_resumes_on_page_after_timeout(
+    browser: Any, browser_stack: ComposeStack, account: tuple[Client, dict[str, str]]
+) -> None:
+    client, _ = account
+    tournament_id = published_tournament(client)
+    with browser.new_context() as context:
+        use_session(context, client)
+        page = context.new_page()
+        page.goto(ORIGIN + f"/tournaments/{tournament_id}")
+        expect(page.locator("#tournament-cancellation")).to_be_visible()
+        page.locator("#tournament-cancellation summary").click()
+        page.locator("#tournament-cancellation-input").fill("Not enough teams")
+        browser_stack.run("pause", "registration")
+        try:
+            page.locator("#cancel-published-tournament").click()
+            expect(page.locator("#tournament-status")).to_have_text("Отмена ожидает подтверждения")
+            expect(page.locator("#cancel-published-tournament")).to_have_text("Завершить отмену")
+            page.reload()
+            expect(page.locator("#tournament-cancellation-input")).to_have_value("Not enough teams")
+            expect(page.locator("#cancel-published-tournament")).to_be_visible()
+            expect(page.locator("#start-tournament")).to_be_hidden()
+        finally:
+            browser_stack.run("unpause", "registration")
+        page.locator("#cancel-published-tournament").click()
+        expect(page.locator("#tournament-status")).to_have_text("Турнир отменён")
 
 
 def test_expired_session_closes_private_page_and_login_returns_to_it(browser: Any) -> None:

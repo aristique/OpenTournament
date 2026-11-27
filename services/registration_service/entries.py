@@ -109,7 +109,9 @@ def lock_registration(connection: Connection, tournament_id: UUID) -> UUID | Non
 
 
 def require_mutable_entries(connection: Connection, policy: TournamentPolicy) -> None:
-    if lock_registration(connection, policy.id) is not None:
+    if lock_registration(connection, policy.id) is not None or registration_cancelled(
+        connection, policy.id
+    ):
         raise ServiceError(409, "registration_closed", "Приём заявок закрыт.")
     policy.require_accepting_entries()
 
@@ -125,6 +127,8 @@ def accepted_count(connection: Connection, tournament_id: UUID) -> int:
 
 def freeze_registration(connection: Connection, tournament_id: UUID, capacity: int) -> UUID:
     snapshot_id = lock_registration(connection, tournament_id)
+    if registration_cancelled(connection, tournament_id):
+        raise ServiceError(409, "registration_cancelled", "Турнир отменён.")
     if snapshot_id is not None:
         return snapshot_id
     if accepted_count(connection, tournament_id) != capacity:
@@ -139,6 +143,26 @@ def freeze_registration(connection: Connection, tournament_id: UUID, capacity: i
         .values(snapshot_id=snapshot_id)
     )
     return snapshot_id
+
+
+def registration_cancelled(connection: Connection, tournament_id: UUID) -> bool:
+    return bool(
+        connection.scalar(
+            select(registration_locks.c.cancelled).where(
+                registration_locks.c.tournament_id == tournament_id
+            )
+        )
+    )
+
+
+def cancel_registration(connection: Connection, tournament_id: UUID) -> UUID:
+    lock_registration(connection, tournament_id)
+    connection.execute(
+        update(registration_locks)
+        .where(registration_locks.c.tournament_id == tournament_id)
+        .values(cancelled=True)
+    )
+    return tournament_id
 
 
 def get_entry(connection: Connection, tournament_id: UUID, entry_id: UUID) -> Entry:

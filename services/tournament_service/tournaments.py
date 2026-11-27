@@ -10,7 +10,22 @@ from services.common.service_client import ServiceError
 from services.tournament_service.database import games, tournaments
 
 
-class TournamentSettings(BaseModel):
+class RegistrationSchedule(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    registration_deadline: AwareDatetime
+    starts_at: AwareDatetime
+
+    @model_validator(mode="after")
+    def validate_schedule(self) -> Self:
+        if self.registration_deadline >= self.starts_at:
+            raise ValueError("Срок регистрации должен быть раньше начала турнира.")
+        self.registration_deadline = self.registration_deadline.astimezone(UTC)
+        self.starts_at = self.starts_at.astimezone(UTC)
+        return self
+
+
+class TournamentSettings(RegistrationSchedule):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     name: str = Field(min_length=2, max_length=100)
@@ -20,8 +35,6 @@ class TournamentSettings(BaseModel):
     team_capacity: Literal[4, 8, 16, 32]
     match_best_of: Literal[1, 3, 5]
     final_best_of: Literal[1, 3, 5]
-    registration_deadline: AwareDatetime
-    starts_at: AwareDatetime
 
     @field_validator("team_capacity", "match_best_of", "final_best_of", mode="before")
     @classmethod
@@ -37,24 +50,36 @@ class TournamentSettings(BaseModel):
             raise ValueError("Недопустимый символ.")
         return value
 
-    @model_validator(mode="after")
-    def validate_schedule(self) -> Self:
-        if self.registration_deadline >= self.starts_at:
-            raise ValueError("Срок регистрации должен быть раньше начала турнира.")
-        self.registration_deadline = self.registration_deadline.astimezone(UTC)
-        self.starts_at = self.starts_at.astimezone(UTC)
-        return self
+
+class CancelTournament(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    reason: str = Field(min_length=1, max_length=500)
+
+    @field_validator("reason")
+    @classmethod
+    def reject_null_character(cls, value: str) -> str:
+        if "\x00" in value:
+            raise ValueError("Недопустимый символ.")
+        return value
 
 
 class Tournament(TournamentSettings):
     id: UUID
     owner_id: UUID
     status: Literal[
-        "draft", "registration_open", "registration_closed", "starting", "in_progress", "completed"
+        "draft",
+        "registration_open",
+        "registration_closed",
+        "starting",
+        "in_progress",
+        "completed",
+        "cancelling",
+        "cancelled",
     ]
     registration_snapshot_id: UUID | None = Field(default=None, exclude=True)
     launch_id: UUID | None = Field(default=None, exclude=True)
     champion_id: UUID | None = Field(default=None, exclude=True)
+    cancellation_reason: str | None = None
 
 
 def require_game(connection: Connection, code: str) -> None:
@@ -162,6 +187,38 @@ def confirm_registration_closed(
     return Tournament.model_validate(row)
 
 
+def extend_registration(
+    connection: Connection, tournament_id: UUID, owner_id: UUID, command: RegistrationSchedule
+) -> Tournament:
+    current = get_tournament(connection, tournament_id, owner_id, lock=True)
+    if current.status != "registration_open":
+        raise ServiceError(409, "registration_not_open", "Продлить можно открытый приём заявок.")
+    if (
+        command.registration_deadline == current.registration_deadline
+        and command.starts_at == current.starts_at
+    ):
+        return current
+    if (
+        command.registration_deadline <= current.registration_deadline
+        or command.registration_deadline <= datetime.now(UTC)
+        or command.starts_at < current.starts_at
+    ):
+        raise ServiceError(
+            409, "schedule_conflict", "Продли регистрацию в будущее. Начало можно перенести позже."
+        )
+    row = (
+        connection.execute(
+            update(tournaments)
+            .where(tournaments.c.id == tournament_id)
+            .values(**command.model_dump())
+            .returning(tournaments)
+        )
+        .mappings()
+        .one()
+    )
+    return Tournament.model_validate(row)
+
+
 def begin_launch(connection: Connection, tournament_id: UUID, owner_id: UUID) -> Tournament:
     current = get_tournament(connection, tournament_id, owner_id, lock=True)
     if current.status in ("starting", "in_progress", "completed"):
@@ -173,6 +230,50 @@ def begin_launch(connection: Connection, tournament_id: UUID, owner_id: UUID) ->
             update(tournaments)
             .where(tournaments.c.id == current.id)
             .values(status="starting", launch_id=uuid4())
+            .returning(tournaments)
+        )
+        .mappings()
+        .one()
+    )
+    return Tournament.model_validate(row)
+
+
+def begin_cancellation(
+    connection: Connection, tournament_id: UUID, owner_id: UUID, command: CancelTournament
+) -> Tournament:
+    current = get_tournament(connection, tournament_id, owner_id, lock=True)
+    if current.status in ("cancelling", "cancelled"):
+        if current.cancellation_reason != command.reason:
+            raise ServiceError(409, "cancellation_conflict", "Причина отмены уже сохранена.")
+        return current
+    if current.status not in ("registration_open", "registration_closed"):
+        raise ServiceError(
+            409, "cancellation_unavailable", "Отменить можно опубликованный турнир до запуска."
+        )
+    row = (
+        connection.execute(
+            update(tournaments)
+            .where(tournaments.c.id == tournament_id)
+            .values(status="cancelling", cancellation_reason=command.reason)
+            .returning(tournaments)
+        )
+        .mappings()
+        .one()
+    )
+    return Tournament.model_validate(row)
+
+
+def confirm_cancellation(connection: Connection, tournament_id: UUID, owner_id: UUID) -> Tournament:
+    current = get_tournament(connection, tournament_id, owner_id, lock=True)
+    if current.status == "cancelled":
+        return current
+    if current.status != "cancelling":
+        raise ServiceError(409, "cancellation_unavailable", "Состояние турнира изменилось.")
+    row = (
+        connection.execute(
+            update(tournaments)
+            .where(tournaments.c.id == tournament_id)
+            .values(status="cancelled")
             .returning(tournaments)
         )
         .mappings()

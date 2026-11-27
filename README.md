@@ -84,6 +84,7 @@ python -m venv .venv
 - [Доступ к страницам после входа](docs/tasks/T021-guest-access.md)
 - [Логи и поиск запроса между сервисами](docs/tasks/T022-request-logging.md)
 - [Приёмка, чистый запуск, замеры и оставшиеся пункты](docs/tasks/T023-acceptance-and-measurements.md)
+- [Продление регистрации и отмена турнира](docs/tasks/T024-registration-control.md)
 - [Последний этап UI/UX и дополнительных unit-тестов](docs/tasks/T025-ui-ux-and-unit-tests.md)
 - [Заявки на участие в турнире](docs/tasks/T009-tournament-entries.md)
 - [Создание и публикация турниров](docs/tasks/T008-tournament-publication.md)

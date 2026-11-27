@@ -89,7 +89,7 @@ def create_app() -> FastAPI:
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(_: Request, exc: RequestValidationError) -> JSONResponse:
-        known_fields = set(TournamentSettings.model_fields) | {"tournament_id"}
+        known_fields = set(TournamentSettings.model_fields) | {"tournament_id", "reason"}
         details = {}
         for error in exc.errors():
             location = error["loc"]

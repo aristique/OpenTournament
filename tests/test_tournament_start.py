@@ -34,11 +34,13 @@ def test_launch_uses_frozen_teams_and_keeps_draw_on_retry(stack: ComposeStack) -
         try:
             assert owner.post(f"{host}/start", json={}).status_code == 503
             assert owner.get(public).json()["status"] == "starting"
+            assert owner.post(f"{host}/cancel", json={"reason": "Too late"}).status_code == 409
         finally:
             stack.run("unpause", "match")
         launched = owner.post(f"{host}/start", json={})
         assert launched.status_code == 200
         assert launched.json()["status"] == "in_progress"
+        assert owner.post(f"{host}/cancel", json={"reason": "Too late"}).status_code == 409
         draw = owner.get(f"{public}/bracket").json()
         assert {team["team_id"] for team in draw["teams"]} == teams
         assert len(draw["matches"]) == 7

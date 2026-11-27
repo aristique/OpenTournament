@@ -37,6 +37,7 @@ from services.registration_service.entries import (
     PublicEntries,
     SubmitEntry,
     WithdrawEntry,
+    cancel_registration,
     decide,
     freeze_registration,
     get_entry,
@@ -208,6 +209,15 @@ def create_app() -> FastAPI:
     def close_registration(tournament_id: UUID, command: CloseRegistration) -> UUID:
         with engine.begin() as connection:
             return freeze_registration(connection, tournament_id, command.capacity)
+
+    @app.post(
+        "/internal/v1/tournaments/{tournament_id}/cancel",
+        include_in_schema=False,
+        dependencies=[Depends(require_tournament)],
+    )
+    def cancel(tournament_id: UUID, _: WithdrawEntry) -> UUID:
+        with engine.begin() as connection:
+            return cancel_registration(connection, tournament_id)
 
     @app.get(
         "/internal/v1/tournaments/{tournament_id}/snapshots/{snapshot_id}",

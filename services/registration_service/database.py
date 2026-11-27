@@ -1,6 +1,7 @@
 import os
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     Column,
     DateTime,
@@ -23,6 +24,7 @@ registration_locks = Table(
     metadata,
     Column("tournament_id", Uuid, primary_key=True),
     Column("snapshot_id", Uuid),
+    Column("cancelled", Boolean, nullable=False, server_default="false"),
 )
 
 entries = Table(

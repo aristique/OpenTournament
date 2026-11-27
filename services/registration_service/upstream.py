@@ -16,7 +16,13 @@ class TournamentPolicy(BaseModel):
     team_capacity: Literal[4, 8, 16, 32]
     registration_deadline: AwareDatetime
     status: Literal[
-        "registration_open", "registration_closed", "starting", "in_progress", "completed"
+        "registration_open",
+        "registration_closed",
+        "starting",
+        "in_progress",
+        "completed",
+        "cancelling",
+        "cancelled",
     ]
 
     def require_accepting_entries(self) -> None:

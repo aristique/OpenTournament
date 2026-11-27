@@ -124,16 +124,38 @@
       <div id="tournament-content" hidden>
         <div class="page-heading"><div><span id="tournament-status" class="tournament-status"></span><h1 id="tournament-name"></h1></div></div>
         <p id="tournament-description" class="tournament-description"></p>
+        <p id="tournament-cancellation-reason" class="tournament-description" hidden></p>
         <dl id="tournament-settings" class="tournament-settings"></dl>
         <div id="tournament-controls" class="tournament-controls" hidden>
           <button type="button" id="edit-tournament" class="button button-outline">Редактировать</button>
           <button type="button" id="publish-tournament" class="button button-primary">Опубликовать</button>
         </div>
+        <section id="registration-schedule" class="invitation-panel" hidden>
+          <button type="button" id="edit-registration-schedule" class="button button-outline" aria-expanded="false" aria-controls="registration-schedule-form">Продлить регистрацию</button>
+          <form id="registration-schedule-form" method="post" hidden>
+            <div class="tournament-form-grid">
+              <div class="field"><label for="extended-deadline">Новый срок регистрации</label><input id="extended-deadline" name="registration_deadline" type="datetime-local" required></div>
+              <div class="field"><label for="rescheduled-start">Начало турнира</label><input id="rescheduled-start" name="starts_at" type="datetime-local" required></div>
+            </div>
+            <p id="registration-schedule-zone" class="muted small"></p>
+            <button type="submit" class="button button-primary">Сохранить сроки</button>
+          </form>
+          <p id="registration-schedule-message" class="small" role="status"></p>
+        </section>
         <section id="tournament-bracket-view" class="tournament-bracket" aria-labelledby="bracket-title" hidden>
           <div class="invitation-heading"><h2 id="bracket-title">Сетка турнира</h2><button id="bracket-refresh" type="button" class="button button-outline button-small" hidden>Обновить</button></div>
           <p id="bracket-message" class="muted small" role="status"></p>
           <div id="bracket-content"></div>
         </section>
+        <details id="tournament-cancellation" class="invitation-panel" hidden>
+          <summary>Отменить турнир</summary>
+          <p>Отмена окончательна. Заявки останутся в истории, турнир нельзя будет запустить.</p>
+          <form id="tournament-cancellation-form" method="post">
+            <div class="field"><label for="tournament-cancellation-input">Причина отмены</label><textarea id="tournament-cancellation-input" name="reason" required minlength="1" maxlength="500" rows="2"></textarea></div>
+            <button type="submit" id="cancel-published-tournament" class="button button-outline">Да, отменить турнир</button>
+          </form>
+          <p id="tournament-cancellation-message" class="small" role="status"></p>
+        </details>
         <div id="tournament-entries" hidden>
           <section class="invitation-panel" aria-labelledby="accepted-teams-title">
             <div class="invitation-heading">

@@ -17,6 +17,8 @@ function localDateInput(instant) {
 
 function tournamentStatus(tournament) {
   if (tournament.status === "draft") return "Черновик";
+  if (tournament.status === "cancelled") return "Турнир отменён";
+  if (tournament.status === "cancelling") return "Отмена ожидает подтверждения";
   if (tournament.status === "completed") return "Турнир завершён";
   if (tournament.status === "starting") return "Запуск турнира";
   if (tournament.status === "in_progress") return "Турнир идёт";
@@ -90,6 +92,9 @@ export function setupTournaments({ getSession, getGames, go, signIn, gameLabels 
     $("tournament-status").textContent = tournamentStatus(tournament);
     $("tournament-description").textContent = tournament.description;
     $("tournament-description").hidden = !tournament.description;
+    $("tournament-cancellation-reason").hidden = !tournament.cancellation_reason;
+    $("tournament-cancellation-reason").textContent = tournament.cancellation_reason
+      ? `Причина отмены: ${tournament.cancellation_reason}` : "";
     document.title = `${tournament.name} — OpenTournament`;
     const details = [
       ["Игра", gameLabels[tournament.game_code] || tournament.game_code],
@@ -110,6 +115,18 @@ export function setupTournaments({ getSession, getGames, go, signIn, gameLabels 
       return block;
     }));
     const isOwner = tournament.owner_id === getSession()?.user.id;
+    $("registration-schedule").hidden = !isOwner || tournament.status !== "registration_open";
+    $("registration-schedule-form").hidden = true;
+    $("edit-registration-schedule").setAttribute("aria-expanded", "false");
+    $("registration-schedule-message").textContent = "";
+    const cancellation = $("tournament-cancellation");
+    cancellation.hidden = !isOwner || !["registration_open", "registration_closed", "cancelling"].includes(tournament.status);
+    cancellation.open = tournament.status === "cancelling";
+    $("tournament-cancellation-input").value = tournament.cancellation_reason || "";
+    $("tournament-cancellation-input").readOnly = tournament.status === "cancelling";
+    $("cancel-published-tournament").textContent = tournament.status === "cancelling" ? "Завершить отмену" : "Да, отменить турнир";
+    $("tournament-cancellation-message").textContent = tournament.status === "cancelling"
+      ? "Запуск заблокирован. Повтори отмену, чтобы подтвердить закрытие заявок." : "";
     $("tournament-controls").hidden = tournament.status !== "draft" || !isOwner;
     $("close-registration").hidden = tournament.status !== "registration_open" || !isOwner;
     $("close-registration").disabled = false;
@@ -347,6 +364,96 @@ export function setupTournaments({ getSession, getGames, go, signIn, gameLabels 
       if (activeVersion === version) button.disabled = false;
     }
   }
+
+  $("edit-registration-schedule").addEventListener("click", () => {
+    if (!current) return;
+    const schedule = $("registration-schedule-form");
+    schedule.hidden = !schedule.hidden;
+    $("edit-registration-schedule").setAttribute("aria-expanded", String(!schedule.hidden));
+    if (!schedule.hidden) {
+      $("extended-deadline").value = localDateInput(current.registration_deadline);
+      $("rescheduled-start").value = localDateInput(current.starts_at);
+      $("registration-schedule-zone").textContent = `Часовой пояс: ${dateFormat.resolvedOptions().timeZone}`;
+      $("extended-deadline").focus();
+    }
+  });
+  $("registration-schedule-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const session = getSession();
+    if (!current || !session) return;
+    const activeVersion = version;
+    const schedule = event.currentTarget;
+    const button = schedule.querySelector("button[type=submit]");
+    if (button.disabled) return;
+    const message = $("registration-schedule-message");
+    const deadline = new Date($("extended-deadline").value);
+    const start = new Date($("rescheduled-start").value);
+    if (!(deadline < start) || localDateInput(deadline) !== $("extended-deadline").value
+        || localDateInput(start) !== $("rescheduled-start").value) {
+      message.textContent = "Проверь даты. Регистрация должна закончиться раньше начала турнира.";
+      return;
+    }
+    button.disabled = true;
+    message.textContent = "Сохраняем сроки…";
+    try {
+      const updated = await request(`/api/v1/me/tournaments/${current.id}/extend-registration`, {
+        method: "POST", csrf: session.csrf_token,
+        body: {
+          registration_deadline: $("extended-deadline").value === localDateInput(current.registration_deadline)
+            ? current.registration_deadline : deadline.toISOString(),
+          starts_at: $("rescheduled-start").value === localDateInput(current.starts_at)
+            ? current.starts_at : start.toISOString(),
+        },
+      });
+      if (activeVersion === version) {
+        showTournament(updated);
+        message.textContent = "Срок регистрации продлён.";
+        $("edit-registration-schedule").focus();
+      }
+    } catch (error) {
+      if (activeVersion === version) message.textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  });
+
+  $("tournament-cancellation-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const session = getSession();
+    if (!current || !session) return;
+    const activeVersion = version;
+    const button = $("cancel-published-tournament");
+    if (button.disabled) return;
+    button.disabled = true;
+    const id = current.id;
+    const reason = $("tournament-cancellation-input").value.trim();
+    try {
+      const cancelled = await request(`/api/v1/me/tournaments/${id}/cancel`, {
+        method: "POST", body: { reason }, csrf: session.csrf_token,
+      });
+      if (activeVersion === version) {
+        showTournament(cancelled);
+        $("tournament-status").setAttribute("tabindex", "-1");
+        $("tournament-status").focus();
+      }
+    } catch (error) {
+      if (activeVersion !== version) return;
+      try {
+        const latest = await request(`/api/v1/tournaments/${id}`);
+        if (activeVersion !== version) return;
+        showTournament(latest);
+        if (!latest.cancellation_reason) $("tournament-cancellation-input").value = reason;
+      } catch {
+        if (activeVersion !== version) return;
+      }
+      if (current?.status !== "cancelled") {
+        $("tournament-cancellation").open = true;
+        $("tournament-cancellation-message").textContent = error.message;
+      }
+    } finally {
+      button.disabled = false;
+    }
+  });
 
   $("new-tournament").addEventListener("click", () => openEditor());
   $("edit-tournament").addEventListener("click", () => { if (current) openEditor(current); });
