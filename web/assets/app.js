@@ -279,6 +279,7 @@ function renderFilters() {
 
 function renderTeams() {
   const signedIn = Boolean(state.session);
+  document.body.classList.toggle("guest-view", !signedIn);
   $("home-title").textContent = signedIn ? "Мои команды" : "Любительские турниры";
   $("create-team-button").hidden = !signedIn;
   const loading = state.teamsStatus === "loading" || state.sessionStatus === "loading";

@@ -117,7 +117,12 @@ def generate_bracket(
         raise ValueError("Teams in the draw must be distinct")
     if bracket_format not in ("single_elimination", "double_elimination"):
         raise ValueError("Unsupported bracket format")
-    if match_best_of not in (1, 3, 5) or final_best_of not in (1, 3, 5):
+    if (
+        type(match_best_of) is not int
+        or type(final_best_of) is not int
+        or match_best_of not in (1, 3, 5)
+        or final_best_of not in (1, 3, 5)
+    ):
         raise ValueError("Unsupported series length")
 
     is_double = bracket_format == "double_elimination"

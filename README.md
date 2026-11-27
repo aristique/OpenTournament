@@ -85,7 +85,7 @@ python -m venv .venv
 - [Логи и поиск запроса между сервисами](docs/tasks/T022-request-logging.md)
 - [Приёмка, чистый запуск, замеры и оставшиеся пункты](docs/tasks/T023-acceptance-and-measurements.md)
 - [Продление регистрации и отмена турнира](docs/tasks/T024-registration-control.md)
-- [Последний этап UI/UX и дополнительных unit-тестов](docs/tasks/T025-ui-ux-and-unit-tests.md)
+- [Финальный интерфейс, навигация по сетке и дополнительные unit-тесты](docs/tasks/T025-ui-ux-and-unit-tests.md)
 - [Заявки на участие в турнире](docs/tasks/T009-tournament-entries.md)
 - [Создание и публикация турниров](docs/tasks/T008-tournament-publication.md)
 - [Друзья и приглашения по никнейму](docs/tasks/T007a-friends-and-nicknames.md)

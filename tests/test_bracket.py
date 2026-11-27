@@ -41,6 +41,53 @@ def test_four_team_single_elimination() -> None:
     assert bracket.champion(bracket.record_winner("U2.1", c, winners)) == c
 
 
+@pytest.mark.parametrize("field", ["match_best_of", "final_best_of"])
+def test_series_length_cannot_be_a_boolean(field: str) -> None:
+    series = {"match_best_of": 3, "final_best_of": 5}
+    series[field] = True
+    with pytest.raises(ValueError, match="series length"):
+        generate_bracket(teams(4), team_capacity=4, bracket_format="double_elimination", **series)
+
+
+@pytest.mark.parametrize("bracket_format", ["single_elimination", "double_elimination"])
+@pytest.mark.parametrize(("ordinary", "final"), [(5, 1), (3, 5)])
+def test_ordinary_and_final_series_are_independent(
+    bracket_format: BracketFormat, ordinary: int, final: int
+) -> None:
+    bracket = generate_bracket(
+        teams(8),
+        team_capacity=8,
+        bracket_format=bracket_format,
+        match_best_of=ordinary,
+        final_best_of=final,
+    )
+    final_ids = {bracket.final_id, bracket.reset_id}
+    assert bracket.match("U1.1").best_of == ordinary
+    assert bracket.match(bracket.final_id).best_of == final
+    for match in bracket.matches:
+        if match.id not in final_ids:
+            assert match.best_of == ordinary
+    if bracket.reset_id:
+        assert bracket.match(bracket.reset_id).best_of == final
+
+
+def test_result_branches_preserve_previous_results_and_other_matches() -> None:
+    a, b, c, _ = teams(4)
+    bracket = draw(4, "double_elimination")
+    original: dict[str, UUID] = {}
+    left_branch = bracket.record_winner("U1.1", a, original)
+    right_branch = bracket.record_winner("U1.1", b, original)
+    next_result = bracket.record_winner("U1.2", c, left_branch)
+    assert original == {}
+    assert left_branch == {"U1.1": a}
+    assert right_branch == {"U1.1": b}
+    assert next_result == {"U1.1": a, "U1.2": c}
+    assert bracket.participants("U2.1", right_branch) == (b, None)
+    with pytest.raises(ValueError):
+        bracket.record_winner("U1.1", b, left_branch)
+    assert left_branch == {"U1.1": a}
+
+
 @pytest.mark.parametrize("upset", [False, True])
 def test_four_team_double_elimination_final(upset: bool) -> None:
     a, b, c, _ = teams(4)

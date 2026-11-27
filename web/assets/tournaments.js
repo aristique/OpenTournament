@@ -54,6 +54,13 @@ export function setupTournaments({ getSession, getGames, go, signIn, gameLabels 
     link.className = "tournament-card";
     link.href = `/tournaments/${tournament.id}`;
     link.dataset.route = "";
+    link.dataset.status = tournament.status;
+    const discipline = document.createElement("span");
+    discipline.className = "tournament-card-game";
+    const icon = document.createElement("img");
+    icon.src = `/assets/games/${tournament.game_code}-logo.${tournament.game_code === "valorant" ? "svg" : "png"}`;
+    icon.alt = "";
+    discipline.append(icon, gameLabels[tournament.game_code] || tournament.game_code);
     const badge = document.createElement("span");
     badge.className = "tournament-status";
     badge.textContent = tournamentStatus(tournament);
@@ -61,9 +68,11 @@ export function setupTournaments({ getSession, getGames, go, signIn, gameLabels 
     title.textContent = tournament.name;
     const details = document.createElement("p");
     details.className = "muted";
-    const game = gameLabels[tournament.game_code] || tournament.game_code;
-    details.textContent = `${game} · ${tournament.team_capacity} команд · ${dateFormat.format(new Date(tournament.starts_at))}`;
-    link.append(badge, title, details);
+    details.textContent = `${tournament.team_capacity} команд · ${dateFormat.format(new Date(tournament.starts_at))}`;
+    const rules = document.createElement("p");
+    rules.className = "muted";
+    rules.textContent = `${tournament.bracket_format === "double_elimination" ? "Верхняя и нижняя сетки" : "Выбывание после поражения"} · BO${tournament.match_best_of} / финал BO${tournament.final_best_of}`;
+    link.append(discipline, title, badge, details, rules);
     return link;
   }
 
@@ -90,6 +99,9 @@ export function setupTournaments({ getSession, getGames, go, signIn, gameLabels 
     $("tournament-content").hidden = false;
     $("tournament-name").textContent = tournament.name;
     $("tournament-status").textContent = tournamentStatus(tournament);
+    $("tournament-status").dataset.status = tournament.status;
+    $("jump-to-bracket").hidden = !["in_progress", "completed"].includes(tournament.status);
+    $("jump-to-entries").hidden = tournament.status === "draft";
     $("tournament-description").textContent = tournament.description;
     $("tournament-description").hidden = !tournament.description;
     $("tournament-cancellation-reason").hidden = !tournament.cancellation_reason;
@@ -102,8 +114,8 @@ export function setupTournaments({ getSession, getGames, go, signIn, gameLabels 
       ["Число команд", tournament.team_capacity],
       ["Обычные встречи", `BO${tournament.match_best_of}`],
       ["Финал", `BO${tournament.final_best_of}`],
-      ["Регистрация до", dateFormat.format(new Date(tournament.registration_deadline))],
-      ["Начало турнира", dateFormat.format(new Date(tournament.starts_at))],
+      [`Регистрация до · ${dateFormat.resolvedOptions().timeZone}`, dateFormat.format(new Date(tournament.registration_deadline))],
+      ["Плановое начало", dateFormat.format(new Date(tournament.starts_at))],
     ];
     $("tournament-settings").replaceChildren(...details.map(([label, value]) => {
       const block = document.createElement("div");

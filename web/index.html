@@ -3,14 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#10131b">
+  <meta name="theme-color" content="#151618">
   <meta name="description" content="OpenTournament — твоя команда для CS2, Dota 2 и VALORANT.">
   <title>Любительские турниры — OpenTournament</title>
   <link rel="icon" href="/assets/mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/assets/styles.css">
   <script type="module" src="/assets/app.js"></script>
 </head>
-<body>
+<body class="guest-view">
 <a class="skip-link" href="#main">К содержимому</a>
 <aside class="sidebar" aria-label="Навигация">
   <a class="brand" href="/" data-route aria-label="OpenTournament — главная"><img src="/assets/mark.svg" width="35" height="35" alt=""><span>OPEN<span class="brand-light">TOURNAMENT</span></span></a>
@@ -26,7 +26,7 @@
   <div class="sidebar-bottom"><span class="sidebar-motif" aria-hidden="true">[ OT ]</span><p>Одна игра.<br>Своя команда.</p><small>OPEN TOURNAMENT</small></div>
 </aside>
 <div class="app-shell">
-  <header class="topbar"><div class="topbar-context"><span class="context-line"></span><span id="topbar-section">Командная площадка</span></div><div class="account-area">
+  <header class="topbar"><a class="topbar-brand" href="/" data-route aria-label="OpenTournament — главная"><img src="/assets/mark.svg" width="30" height="30" alt=""><span>OPEN<span class="brand-light">TOURNAMENT</span></span></a><div class="topbar-context"><span class="context-line"></span><span id="topbar-section">Командная площадка</span></div><div class="account-area">
     <span id="session-loading" class="muted small">Проверяем вход…</span>
     <div id="guest-actions" class="actions" hidden><button class="button button-quiet" data-auth="login">Войти</button><button class="button button-primary button-small" data-auth="register">Регистрация<svg class="icon"><use href="/assets/icons.svg#arrow"></use></svg></button></div>
     <div id="user-actions" class="actions" hidden>
@@ -52,8 +52,8 @@
     <section id="teams-page">
       <div class="page-heading"><div><div class="eyebrow">OPEN TOURNAMENT</div><h1><span id="home-title">Любительские турниры</span><span class="title-dot">.</span></h1><p class="page-subtitle">Своя игра. Свой состав. Твой следующий шаг.</p></div><button class="button button-primary" id="create-team-button" data-create hidden><svg class="icon"><use href="/assets/icons.svg#plus"></use></svg>Создать команду</button></div>
       <section class="intro-panel" id="intro-panel" aria-labelledby="intro-title">
-        <div class="intro-copy"><span class="eyebrow">КОМАНДНАЯ ИГРА НАЧИНАЕТСЯ ЗДЕСЬ</span><h2 id="intro-title">Сначала —<br>твоя команда.</h2><p>Выбери дисциплину, придумай название<br class="desktop-break"> и займи место капитана.</p><button class="button button-light" data-create>Начать с команды<svg class="icon"><use href="/assets/icons.svg#arrow"></use></svg></button></div>
-        <div class="intro-art" aria-hidden="true"><span class="art-coordinate">OPENTOURNAMENT / СОСТАВ</span><div class="squad-diagram"><div class="squad-node"><svg class="icon"><use href="/assets/icons.svg#crown"></use></svg><span>КАПИТАН</span></div><div class="squad-line"></div><div class="squad-positions"><span>02</span><span>03</span><span>04</span><span>05</span></div></div><span class="art-caption">5 ИГРОКОВ · ОДНА КОМАНДА</span></div>
+        <div class="intro-copy"><span class="eyebrow">CS2 / DOTA 2 / VALORANT</span><h2 id="intro-title">Собери состав.<br>Играй на победу.</h2><p>Команда из пяти игроков. Свой турнир.<br class="desktop-break"> Сетка, которая ведёт до финала.</p><button class="button button-primary" data-create>Собрать команду<svg class="icon"><use href="/assets/icons.svg#arrow"></use></svg></button></div>
+        <div class="intro-art" aria-hidden="true"><img src="/assets/games/cs2-cover.jpg" alt="" width="1920" height="620"><span class="art-caption">COUNTER-STRIKE 2 · 5 НА 5</span></div>
       </section>
       <div class="section-toolbar" id="teams-toolbar"><div class="section-title"><h2>Твои составы</h2><span id="team-count" class="count-label" hidden></span></div><div id="game-filters" class="filters" role="group" aria-label="Фильтр по игре"></div></div>
       <div id="teams-loading" class="state-panel" role="status" hidden><span class="loading-bar"></span><h3>Загружаем команды</h3><p>Собираем твои составы в одном месте.</p></div>
@@ -125,6 +125,11 @@
         <div class="page-heading"><div><span id="tournament-status" class="tournament-status"></span><h1 id="tournament-name"></h1></div></div>
         <p id="tournament-description" class="tournament-description"></p>
         <p id="tournament-cancellation-reason" class="tournament-description" hidden></p>
+        <nav class="tournament-jumps" aria-label="Разделы турнира">
+          <a href="#tournament-settings">Обзор</a>
+          <a id="jump-to-bracket" href="#tournament-bracket-view" hidden>Сетка</a>
+          <a id="jump-to-entries" href="#tournament-entries" hidden>Участники и заявки</a>
+        </nav>
         <dl id="tournament-settings" class="tournament-settings"></dl>
         <div id="tournament-controls" class="tournament-controls" hidden>
           <button type="button" id="edit-tournament" class="button button-outline">Редактировать</button>
