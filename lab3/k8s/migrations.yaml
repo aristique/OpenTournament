@@ -1,0 +1,382 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: identity-migrate
+spec:
+  backoffLimit: 5
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: alembic
+        image: opentournament/identity:lab3
+        imagePullPolicy: Never
+        command:
+        - python
+        - -m
+        - alembic
+        - -c
+        - identity-alembic.ini
+        - upgrade
+        - head
+        env:
+        - name: DB_HOST
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: IDENTITY_MIGRATE_DB_HOST
+        - name: DB_PORT
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: IDENTITY_MIGRATE_DB_PORT
+        - name: DB_NAME
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: IDENTITY_MIGRATE_DB_NAME
+        - name: DB_USER
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: IDENTITY_MIGRATE_DB_USER
+        - name: DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: credentials
+              key: IDENTITY_DB_PASSWORD
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 500m
+            memory: 256Mi
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: migrate
+spec:
+  backoffLimit: 5
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: alembic
+        image: opentournament/tournament:lab3
+        imagePullPolicy: Never
+        command:
+        - python
+        - -m
+        - alembic
+        - upgrade
+        - head
+        env:
+        - name: DB_HOST
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: MIGRATE_DB_HOST
+        - name: DB_PORT
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: MIGRATE_DB_PORT
+        - name: DB_NAME
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: MIGRATE_DB_NAME
+        - name: DB_USER
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: MIGRATE_DB_USER
+        - name: DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: credentials
+              key: APP_DB_PASSWORD
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 500m
+            memory: 256Mi
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: team-migrate
+spec:
+  backoffLimit: 5
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: alembic
+        image: opentournament/team:lab3
+        imagePullPolicy: Never
+        command:
+        - python
+        - -m
+        - alembic
+        - -c
+        - team-alembic.ini
+        - upgrade
+        - head
+        env:
+        - name: DB_HOST
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: TEAM_MIGRATE_DB_HOST
+        - name: DB_PORT
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: TEAM_MIGRATE_DB_PORT
+        - name: DB_NAME
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: TEAM_MIGRATE_DB_NAME
+        - name: DB_USER
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: TEAM_MIGRATE_DB_USER
+        - name: DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: credentials
+              key: TEAM_DB_PASSWORD
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 500m
+            memory: 256Mi
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: registration-migrate
+spec:
+  backoffLimit: 5
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: alembic
+        image: opentournament/registration:lab3
+        imagePullPolicy: Never
+        command:
+        - python
+        - -m
+        - alembic
+        - -c
+        - registration-alembic.ini
+        - upgrade
+        - head
+        env:
+        - name: DB_HOST
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: REGISTRATION_MIGRATE_DB_HOST
+        - name: DB_PORT
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: REGISTRATION_MIGRATE_DB_PORT
+        - name: DB_NAME
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: REGISTRATION_MIGRATE_DB_NAME
+        - name: DB_USER
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: REGISTRATION_MIGRATE_DB_USER
+        - name: DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: credentials
+              key: REGISTRATION_DB_PASSWORD
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 500m
+            memory: 256Mi
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: chat-migrate
+spec:
+  backoffLimit: 5
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: alembic
+        image: opentournament/chat:lab3
+        imagePullPolicy: Never
+        command:
+        - python
+        - -m
+        - alembic
+        - -c
+        - chat-alembic.ini
+        - upgrade
+        - head
+        env:
+        - name: DB_HOST
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: CHAT_MIGRATE_DB_HOST
+        - name: DB_PORT
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: CHAT_MIGRATE_DB_PORT
+        - name: DB_NAME
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: CHAT_MIGRATE_DB_NAME
+        - name: DB_USER
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: CHAT_MIGRATE_DB_USER
+        - name: DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: credentials
+              key: CHAT_DB_PASSWORD
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 500m
+            memory: 256Mi
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: match-migrate
+spec:
+  backoffLimit: 5
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: alembic
+        image: opentournament/match:lab3
+        imagePullPolicy: Never
+        command:
+        - python
+        - -m
+        - alembic
+        - -c
+        - match-alembic.ini
+        - upgrade
+        - head
+        env:
+        - name: DB_HOST
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: MATCH_MIGRATE_DB_HOST
+        - name: DB_PORT
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: MATCH_MIGRATE_DB_PORT
+        - name: DB_NAME
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: MATCH_MIGRATE_DB_NAME
+        - name: DB_USER
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: MATCH_MIGRATE_DB_USER
+        - name: DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: credentials
+              key: MATCH_DB_PASSWORD
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 500m
+            memory: 256Mi
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: notification-migrate
+spec:
+  backoffLimit: 5
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: alembic
+        image: opentournament/notification:lab3
+        imagePullPolicy: Never
+        command:
+        - python
+        - -m
+        - alembic
+        - -c
+        - notification-alembic.ini
+        - upgrade
+        - head
+        env:
+        - name: DB_HOST
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: NOTIFICATION_MIGRATE_DB_HOST
+        - name: DB_PORT
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: NOTIFICATION_MIGRATE_DB_PORT
+        - name: DB_NAME
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: NOTIFICATION_MIGRATE_DB_NAME
+        - name: DB_USER
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: NOTIFICATION_MIGRATE_DB_USER
+        - name: DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: credentials
+              key: NOTIFICATION_DB_PASSWORD
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 500m
+            memory: 256Mi

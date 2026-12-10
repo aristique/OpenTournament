@@ -1,0 +1,335 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: identity-db-init
+spec:
+  backoffLimit: 5
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: provision
+        image: postgres:17.12-bookworm
+        command:
+        - sh
+        - /scripts/provision-identity.sh
+        env:
+        - name: PGHOST
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: IDENTITY_DB_INIT_PGHOST
+        - name: PGPORT
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: IDENTITY_DB_INIT_PGPORT
+        - name: PGUSER
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: IDENTITY_DB_INIT_PGUSER
+        - name: PGPASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: credentials
+              key: POSTGRES_PASSWORD
+        - name: IDENTITY_DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: credentials
+              key: IDENTITY_DB_PASSWORD
+        volumeMounts:
+        - name: scripts
+          mountPath: /scripts
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 250m
+            memory: 128Mi
+      volumes:
+      - name: scripts
+        configMap:
+          name: postgres-scripts
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: team-db-init
+spec:
+  backoffLimit: 5
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: provision
+        image: postgres:17.12-bookworm
+        command:
+        - sh
+        - /scripts/provision-team.sh
+        env:
+        - name: PGHOST
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: TEAM_DB_INIT_PGHOST
+        - name: PGPORT
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: TEAM_DB_INIT_PGPORT
+        - name: PGUSER
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: TEAM_DB_INIT_PGUSER
+        - name: PGPASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: credentials
+              key: POSTGRES_PASSWORD
+        - name: TEAM_DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: credentials
+              key: TEAM_DB_PASSWORD
+        volumeMounts:
+        - name: scripts
+          mountPath: /scripts
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 250m
+            memory: 128Mi
+      volumes:
+      - name: scripts
+        configMap:
+          name: postgres-scripts
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: registration-db-init
+spec:
+  backoffLimit: 5
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: provision
+        image: postgres:17.12-bookworm
+        command:
+        - sh
+        - /scripts/provision-registration.sh
+        env:
+        - name: PGHOST
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: REGISTRATION_DB_INIT_PGHOST
+        - name: PGPORT
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: REGISTRATION_DB_INIT_PGPORT
+        - name: PGUSER
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: REGISTRATION_DB_INIT_PGUSER
+        - name: PGPASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: credentials
+              key: POSTGRES_PASSWORD
+        - name: REGISTRATION_DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: credentials
+              key: REGISTRATION_DB_PASSWORD
+        volumeMounts:
+        - name: scripts
+          mountPath: /scripts
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 250m
+            memory: 128Mi
+      volumes:
+      - name: scripts
+        configMap:
+          name: postgres-scripts
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: chat-db-init
+spec:
+  backoffLimit: 5
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: provision
+        image: postgres:17.12-bookworm
+        command:
+        - sh
+        - /scripts/provision-chat.sh
+        env:
+        - name: PGHOST
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: CHAT_DB_INIT_PGHOST
+        - name: PGPORT
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: CHAT_DB_INIT_PGPORT
+        - name: PGUSER
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: CHAT_DB_INIT_PGUSER
+        - name: PGPASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: credentials
+              key: POSTGRES_PASSWORD
+        - name: CHAT_DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: credentials
+              key: CHAT_DB_PASSWORD
+        volumeMounts:
+        - name: scripts
+          mountPath: /scripts
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 250m
+            memory: 128Mi
+      volumes:
+      - name: scripts
+        configMap:
+          name: postgres-scripts
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: match-db-init
+spec:
+  backoffLimit: 5
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: provision
+        image: postgres:17.12-bookworm
+        command:
+        - sh
+        - /scripts/provision-match.sh
+        env:
+        - name: PGHOST
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: MATCH_DB_INIT_PGHOST
+        - name: PGPORT
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: MATCH_DB_INIT_PGPORT
+        - name: PGUSER
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: MATCH_DB_INIT_PGUSER
+        - name: PGPASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: credentials
+              key: POSTGRES_PASSWORD
+        - name: MATCH_DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: credentials
+              key: MATCH_DB_PASSWORD
+        volumeMounts:
+        - name: scripts
+          mountPath: /scripts
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 250m
+            memory: 128Mi
+      volumes:
+      - name: scripts
+        configMap:
+          name: postgres-scripts
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: notification-db-init
+spec:
+  backoffLimit: 5
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: provision
+        image: postgres:17.12-bookworm
+        command:
+        - sh
+        - /scripts/provision-notification.sh
+        env:
+        - name: PGHOST
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: NOTIFICATION_DB_INIT_PGHOST
+        - name: PGPORT
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: NOTIFICATION_DB_INIT_PGPORT
+        - name: PGUSER
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: NOTIFICATION_DB_INIT_PGUSER
+        - name: PGPASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: credentials
+              key: POSTGRES_PASSWORD
+        - name: NOTIFICATION_DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: credentials
+              key: NOTIFICATION_DB_PASSWORD
+        volumeMounts:
+        - name: scripts
+          mountPath: /scripts
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 250m
+            memory: 128Mi
+      volumes:
+      - name: scripts
+        configMap:
+          name: postgres-scripts

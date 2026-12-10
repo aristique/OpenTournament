@@ -1,0 +1,118 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: gateway-routes
+data:
+  default.conf: "map $request_id $correlation_id {\n    \"~^(?<trace_a>[0-9a-f]{8})(?<trace_b>[0-9a-f]{4})[0-9a-f](?<trace_c>[0-9a-f]{3})[0-9a-f](?<trace_d>[0-9a-f]{3})(?<trace_e>[0-9a-f]{12})$\"\
+    \ \"$trace_a-$trace_b-4$trace_c-8$trace_d-$trace_e\";\n    default $request_id;\n\
+    }\nmap $status $request_log_level {\n    ~^5 ERROR;\n    ~^4 WARNING;\n    default\
+    \ INFO;\n}\nlog_format request_json escape=json\n    '{\"timestamp\":\"$time_iso8601\"\
+    ,\"service\":\"web-gateway\",\"level\":\"$request_log_level\",'\n    '\"request_id\"\
+    :\"$correlation_id\",\"message\":\"HTTP request completed\",'\n    '\"method\"\
+    :\"$request_method\",\"path\":\"$uri\",\"status\":$status,\"duration_seconds\"\
+    :$request_time}';\n\nserver {\n    listen 8000;\n    server_name _;\n    root\
+    \ /usr/share/nginx/html;\n    charset utf-8;\n    server_tokens off;\n    access_log\
+    \ /dev/stdout request_json;\n    client_max_body_size 16k;\n\n    add_header Cache-Control\
+    \ \"no-store\" always;\n    add_header X-Content-Type-Options \"nosniff\" always;\n\
+    \    add_header X-Request-ID $correlation_id always;\n    add_header Referrer-Policy\
+    \ \"same-origin\" always;\n    add_header Content-Security-Policy \"default-src\
+    \ 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src\
+    \ 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action\
+    \ 'self'\" always;\n\n    proxy_http_version 1.1;\n    proxy_set_header Host $host;\n\
+    \    proxy_set_header Connection \"\";\n    proxy_set_header X-Service-Token \"\
+    \";\n    proxy_set_header X-Request-ID $correlation_id;\n    proxy_connect_timeout\
+    \ 2s;\n    proxy_read_timeout 8s;\n    proxy_send_timeout 8s;\n    proxy_next_upstream\
+    \ off;\n    proxy_hide_header Cache-Control;\n    proxy_hide_header X-Request-ID;\n\
+    \    error_page 500 502 503 504 =503 @unavailable;\n\n    location @unavailable\
+    \ {\n        default_type application/json;\n        return 503 '{\"code\":\"\
+    dependency_unavailable\",\"message\":\"\u0421\u0435\u0440\u0432\u0438\u0441 \u0432\
+    \u0440\u0435\u043C\u0435\u043D\u043D\u043E \u043D\u0435\u0434\u043E\u0441\u0442\
+    \u0443\u043F\u0435\u043D. \u041F\u043E\u043F\u0440\u043E\u0431\u0443\u0439 \u0435\
+    \u0449\u0451 \u0440\u0430\u0437.\",\"details\":{},\"request_id\":\"$correlation_id\"\
+    }';\n    }\n    location ~ ^/api/v1/auth/(register|login|session|me|logout)$ {\n\
+    \        proxy_pass http://identity:8000;\n    }\n    location ~ ^/api/v1/games(?:/[^/]+)?$\
+    \ {\n        proxy_pass http://tournament:8000;\n    }\n    location ~ ^/api/v1/tournaments(?:/[^/]+)?$\
+    \ {\n        proxy_pass http://tournament:8000;\n    }\n    location ~ ^/api/v1/tournaments/[^/]+/entries(?:/(?:mine|manage|[^/]+/(?:decision|withdraw)))?$\
+    \ {\n        proxy_pass http://registration:8000;\n    }\n    location ~ ^/api/v1/tournaments/[^/]+/bracket$\
+    \ {\n        proxy_pass http://match:8000;\n    }\n    location ~ ^/api/v1/me/tournaments(?:/[^/]+(?:/(?:publish|extend-registration|cancel|close-registration|start|matches/[^/]+/(?:result|corrections)))?)?$\
+    \ {\n        proxy_pass http://tournament:8000;\n    }\n    location = /api/v1/me/teams\
+    \ {\n        proxy_pass http://team:8000;\n    }\n    location ~ ^/api/v1/me/(friends|friend-requests(?:/[^/]+/decision)?)$\
+    \ {\n        proxy_pass http://identity:8000;\n    }\n    location ~ ^/api/v1/chats/(?:direct|(?:direct|teams)/[^/]+/messages)$\
+    \ {\n        proxy_pass http://chat:8000;\n    }\n    location ~ ^/api/v1/notifications(?:/[^/]+/read)?$\
+    \ {\n        proxy_pass http://notification:8000;\n    }\n    location = /api/v1/me/invitations\
+    \ {\n        proxy_pass http://team:8000;\n    }\n    location ~ ^/api/v1/teams/[^/]+/invitations$\
+    \ {\n        proxy_pass http://team:8000;\n    }\n    location ~ ^/api/v1/invitations/[^/]+/decision$\
+    \ {\n        proxy_pass http://team:8000;\n    }\n    location ~ ^/api/v1/teams(?:/[^/]+)?$\
+    \ {\n        proxy_pass http://team:8000;\n    }\n    location /api/ {\n     \
+    \   default_type application/json;\n        return 404 '{\"code\":\"not_found\"\
+    ,\"message\":\"\u0410\u0434\u0440\u0435\u0441 \u043D\u0435 \u043D\u0430\u0439\u0434\
+    \u0435\u043D.\",\"details\":{},\"request_id\":\"$correlation_id\"}';\n    }\n\
+    \    location /internal/ { return 404; }\n    location = /health/live {\n    \
+    \    default_type application/json;\n        return 200 '{\"status\":\"ok\",\"\
+    service\":\"web-gateway\"}';\n    }\n    location = / { try_files /index.html\
+    \ =404; }\n    location = /games { try_files /index.html =404; }\n    location\
+    \ = /friends { try_files /index.html =404; }\n    location = /tournaments { try_files\
+    \ /index.html =404; }\n    location ~ \"^/tournaments/[0-9a-fA-F-]{36}$\" { try_files\
+    \ /index.html =404; }\n    location ~ \"^/teams/[0-9a-fA-F-]{36}$\" { try_files\
+    \ /index.html =404; }\n    location /assets/ { try_files $uri =404; }\n    location\
+    \ / { return 404; }\n}\n"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+spec:
+  selector:
+    app: web
+  ports:
+  - port: 8000
+    targetPort: 8000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: web
+  template:
+    metadata:
+      labels:
+        app: web
+    spec:
+      containers:
+      - name: gateway
+        image: opentournament/web:lab3
+        imagePullPolicy: Never
+        ports:
+        - containerPort: 8000
+        volumeMounts:
+        - name: routes
+          mountPath: /etc/nginx/conf.d
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 300m
+            memory: 96Mi
+        livenessProbe:
+          httpGet:
+            path: /health/live
+            port: 8000
+          periodSeconds: 10
+          timeoutSeconds: 4
+        readinessProbe:
+          httpGet:
+            path: /
+            port: 8000
+          periodSeconds: 10
+          timeoutSeconds: 4
+      volumes:
+      - name: routes
+        configMap:
+          name: gateway-routes

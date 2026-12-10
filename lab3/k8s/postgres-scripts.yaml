@@ -1,0 +1,172 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-scripts
+data:
+  provision-registration.sh: "#!/bin/sh\nset -eu\n\n# The PostgreSQL entrypoint only\
+    \ prepares empty volumes. This job also upgrades\n# the existing development cluster\
+    \ without replacing its tournament database.\nif ! psql --no-psqlrc --quiet --dbname\
+    \ postgres --set=ON_ERROR_STOP=1 \\\n    >/dev/null 2>&1 <<'SQL'\nSET log_statement\
+    \ = 'none';\nSET log_min_error_statement = 'panic';\n\\getenv registration_password\
+    \ REGISTRATION_DB_PASSWORD\n\nSELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname\
+    \ = 'registration') AS role_exists \\gset\n\\if :role_exists\n    SELECT rolcanlogin\
+    \ AND NOT (rolsuper OR rolcreatedb OR rolcreaterole\n        OR rolreplication\
+    \ OR rolbypassrls)\n        AND NOT EXISTS (\n            SELECT 1 FROM pg_auth_members\
+    \ WHERE roleid = pg_roles.oid OR member = pg_roles.oid\n        ) AS role_is_safe\n\
+    \    FROM pg_roles WHERE rolname = 'registration' \\gset\n    \\if :role_is_safe\n\
+    \    \\else\n        DO $$ BEGIN RAISE EXCEPTION 'Existing registration role has\
+    \ incompatible privileges'; END $$;\n    \\endif\n\\else\n    CREATE ROLE registration\
+    \ WITH LOGIN PASSWORD :'registration_password'\n        NOSUPERUSER NOCREATEDB\
+    \ NOCREATEROLE NOREPLICATION NOBYPASSRLS;\n\\endif\n\nSELECT EXISTS (SELECT 1\
+    \ FROM pg_database WHERE datname = 'registration_db') AS database_exists \\gset\n\
+    \\if :database_exists\n    SELECT pg_get_userbyid(datdba) = 'registration' AS\
+    \ owner_is_safe\n    FROM pg_database WHERE datname = 'registration_db' \\gset\n\
+    \    \\if :owner_is_safe\n    \\else\n        DO $$ BEGIN RAISE EXCEPTION 'Existing\
+    \ registration database has incompatible ownership'; END $$;\n    \\endif\n\\\
+    else\n    CREATE DATABASE registration_db OWNER registration;\n\\endif\n\nREVOKE\
+    \ CONNECT, TEMPORARY ON DATABASE registration_db FROM PUBLIC;\nGRANT CONNECT ON\
+    \ DATABASE registration_db TO registration;\nSQL\nthen\n    echo 'Registration\
+    \ database provisioning failed; check admin credentials, role privileges and database\
+    \ ownership.' >&2\n    exit 1\nfi\n\npsql --no-psqlrc --quiet --dbname registration_db\
+    \ --set=ON_ERROR_STOP=1 <<'SQL'\nALTER SCHEMA public OWNER TO registration;\n\
+    REVOKE ALL ON SCHEMA public FROM PUBLIC;\nSQL\n\necho 'Registration database is\
+    \ provisioned.'\n"
+  provision-match.sh: "#!/bin/sh\nset -eu\n\n# The PostgreSQL entrypoint only prepares\
+    \ empty volumes. This job also upgrades\n# the existing development cluster without\
+    \ replacing its tournament database.\nif ! psql --no-psqlrc --quiet --dbname postgres\
+    \ --set=ON_ERROR_STOP=1 \\\n    >/dev/null 2>&1 <<'SQL'\nSET log_statement = 'none';\n\
+    SET log_min_error_statement = 'panic';\n\\getenv match_password MATCH_DB_PASSWORD\n\
+    \nSELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'match') AS role_exists\
+    \ \\gset\n\\if :role_exists\n    SELECT rolcanlogin AND NOT (rolsuper OR rolcreatedb\
+    \ OR rolcreaterole\n        OR rolreplication OR rolbypassrls)\n        AND NOT\
+    \ EXISTS (\n            SELECT 1 FROM pg_auth_members WHERE roleid = pg_roles.oid\
+    \ OR member = pg_roles.oid\n        ) AS role_is_safe\n    FROM pg_roles WHERE\
+    \ rolname = 'match' \\gset\n    \\if :role_is_safe\n    \\else\n        DO $$\
+    \ BEGIN RAISE EXCEPTION 'Existing match role has incompatible privileges'; END\
+    \ $$;\n    \\endif\n\\else\n    CREATE ROLE match WITH LOGIN PASSWORD :'match_password'\n\
+    \        NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;\n\\endif\n\
+    \nSELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'match_db') AS database_exists\
+    \ \\gset\n\\if :database_exists\n    SELECT pg_get_userbyid(datdba) = 'match'\
+    \ AS owner_is_safe\n    FROM pg_database WHERE datname = 'match_db' \\gset\n \
+    \   \\if :owner_is_safe\n    \\else\n        DO $$ BEGIN RAISE EXCEPTION 'Existing\
+    \ match database has incompatible ownership'; END $$;\n    \\endif\n\\else\n \
+    \   CREATE DATABASE match_db OWNER match;\n\\endif\n\nREVOKE CONNECT, TEMPORARY\
+    \ ON DATABASE match_db FROM PUBLIC;\nGRANT CONNECT ON DATABASE match_db TO match;\n\
+    SQL\nthen\n    echo 'Match database provisioning failed; check admin credentials,\
+    \ role privileges and database ownership.' >&2\n    exit 1\nfi\n\npsql --no-psqlrc\
+    \ --quiet --dbname match_db --set=ON_ERROR_STOP=1 <<'SQL'\nALTER SCHEMA public\
+    \ OWNER TO match;\nREVOKE ALL ON SCHEMA public FROM PUBLIC;\nSQL\n\necho 'Match\
+    \ database is provisioned.'\n"
+  provision-notification.sh: "#!/bin/sh\nset -eu\n\n# The PostgreSQL entrypoint only\
+    \ prepares empty volumes. This job also upgrades\n# the existing development cluster\
+    \ without replacing its tournament database.\nif ! psql --no-psqlrc --quiet --dbname\
+    \ postgres --set=ON_ERROR_STOP=1 \\\n    >/dev/null 2>&1 <<'SQL'\nSET log_statement\
+    \ = 'none';\nSET log_min_error_statement = 'panic';\n\\getenv notification_password\
+    \ NOTIFICATION_DB_PASSWORD\n\nSELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname\
+    \ = 'notification') AS role_exists \\gset\n\\if :role_exists\n    SELECT rolcanlogin\
+    \ AND NOT (rolsuper OR rolcreatedb OR rolcreaterole\n        OR rolreplication\
+    \ OR rolbypassrls)\n        AND NOT EXISTS (\n            SELECT 1 FROM pg_auth_members\
+    \ WHERE roleid = pg_roles.oid OR member = pg_roles.oid\n        ) AS role_is_safe\n\
+    \    FROM pg_roles WHERE rolname = 'notification' \\gset\n    \\if :role_is_safe\n\
+    \    \\else\n        DO $$ BEGIN RAISE EXCEPTION 'Existing notification role has\
+    \ incompatible privileges'; END $$;\n    \\endif\n\\else\n    CREATE ROLE notification\
+    \ WITH LOGIN PASSWORD :'notification_password'\n        NOSUPERUSER NOCREATEDB\
+    \ NOCREATEROLE NOREPLICATION NOBYPASSRLS;\n\\endif\n\nSELECT EXISTS (SELECT 1\
+    \ FROM pg_database WHERE datname = 'notification_db') AS database_exists \\gset\n\
+    \\if :database_exists\n    SELECT pg_get_userbyid(datdba) = 'notification' AS\
+    \ owner_is_safe\n    FROM pg_database WHERE datname = 'notification_db' \\gset\n\
+    \    \\if :owner_is_safe\n    \\else\n        DO $$ BEGIN RAISE EXCEPTION 'Existing\
+    \ notification database has incompatible ownership'; END $$;\n    \\endif\n\\\
+    else\n    CREATE DATABASE notification_db OWNER notification;\n\\endif\n\nREVOKE\
+    \ CONNECT, TEMPORARY ON DATABASE notification_db FROM PUBLIC;\nGRANT CONNECT ON\
+    \ DATABASE notification_db TO notification;\nSQL\nthen\n    echo 'Notification\
+    \ database provisioning failed; check admin credentials, role privileges and database\
+    \ ownership.' >&2\n    exit 1\nfi\n\npsql --no-psqlrc --quiet --dbname notification_db\
+    \ --set=ON_ERROR_STOP=1 <<'SQL'\nALTER SCHEMA public OWNER TO notification;\n\
+    REVOKE ALL ON SCHEMA public FROM PUBLIC;\nSQL\n\necho 'Notification database is\
+    \ provisioned.'\n"
+  init-app-role.sh: "#!/bin/sh\nset -eu\n\npsql --username \"$POSTGRES_USER\" --dbname\
+    \ \"$POSTGRES_DB\" --set=ON_ERROR_STOP=1 \\\n    --set=db_name=\"$POSTGRES_DB\"\
+    \ --set=app_user=\"$APP_DB_USER\" \\\n    --set=app_password=\"$APP_DB_PASSWORD\"\
+    \ <<'SQL'\nCREATE ROLE :\"app_user\" WITH LOGIN PASSWORD :'app_password' NOSUPERUSER\
+    \ NOCREATEDB NOCREATEROLE;\nREVOKE CONNECT, TEMPORARY ON DATABASE :\"db_name\"\
+    \ FROM PUBLIC;\nGRANT CONNECT ON DATABASE :\"db_name\" TO :\"app_user\";\nREVOKE\
+    \ CONNECT, TEMPORARY ON DATABASE postgres FROM PUBLIC;\nREVOKE CONNECT, TEMPORARY\
+    \ ON DATABASE template1 FROM PUBLIC;\nALTER SCHEMA public OWNER TO :\"app_user\"\
+    ;\nREVOKE ALL ON SCHEMA public FROM PUBLIC;\nSQL\n"
+  provision-identity.sh: "#!/bin/sh\nset -eu\n\n# The PostgreSQL entrypoint only prepares\
+    \ empty volumes. This job also upgrades\n# the existing development cluster without\
+    \ replacing its tournament database.\nif ! psql --no-psqlrc --quiet --dbname postgres\
+    \ --set=ON_ERROR_STOP=1 \\\n    >/dev/null 2>&1 <<'SQL'\nSET log_statement = 'none';\n\
+    SET log_min_error_statement = 'panic';\n\\getenv identity_password IDENTITY_DB_PASSWORD\n\
+    \nSELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'identity') AS role_exists\
+    \ \\gset\n\\if :role_exists\n    SELECT rolcanlogin AND NOT (rolsuper OR rolcreatedb\
+    \ OR rolcreaterole\n        OR rolreplication OR rolbypassrls)\n        AND NOT\
+    \ EXISTS (\n            SELECT 1 FROM pg_auth_members WHERE roleid = pg_roles.oid\
+    \ OR member = pg_roles.oid\n        ) AS role_is_safe\n    FROM pg_roles WHERE\
+    \ rolname = 'identity' \\gset\n    \\if :role_is_safe\n    \\else\n        DO\
+    \ $$ BEGIN RAISE EXCEPTION 'Existing identity role has incompatible privileges';\
+    \ END $$;\n    \\endif\n\\else\n    CREATE ROLE identity WITH LOGIN PASSWORD :'identity_password'\n\
+    \        NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;\n\\endif\n\
+    \nSELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'identity_db') AS database_exists\
+    \ \\gset\n\\if :database_exists\n    SELECT pg_get_userbyid(datdba) = 'identity'\
+    \ AS owner_is_safe\n    FROM pg_database WHERE datname = 'identity_db' \\gset\n\
+    \    \\if :owner_is_safe\n    \\else\n        DO $$ BEGIN RAISE EXCEPTION 'Existing\
+    \ identity database has incompatible ownership'; END $$;\n    \\endif\n\\else\n\
+    \    CREATE DATABASE identity_db OWNER identity;\n\\endif\n\nREVOKE CONNECT, TEMPORARY\
+    \ ON DATABASE identity_db FROM PUBLIC;\nGRANT CONNECT ON DATABASE identity_db\
+    \ TO identity;\nSQL\nthen\n    echo 'Identity database provisioning failed; check\
+    \ admin credentials, role privileges and database ownership.' >&2\n    exit 1\n\
+    fi\n\npsql --no-psqlrc --quiet --dbname identity_db --set=ON_ERROR_STOP=1 <<'SQL'\n\
+    ALTER SCHEMA public OWNER TO identity;\nREVOKE ALL ON SCHEMA public FROM PUBLIC;\n\
+    SQL\n\necho 'Identity database is provisioned.'\n"
+  provision-chat.sh: "#!/bin/sh\nset -eu\n\n# The PostgreSQL entrypoint only prepares\
+    \ empty volumes. This job also upgrades\n# the existing development cluster without\
+    \ replacing its tournament database.\nif ! psql --no-psqlrc --quiet --dbname postgres\
+    \ --set=ON_ERROR_STOP=1 \\\n    >/dev/null 2>&1 <<'SQL'\nSET log_statement = 'none';\n\
+    SET log_min_error_statement = 'panic';\n\\getenv chat_password CHAT_DB_PASSWORD\n\
+    \nSELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'chat') AS role_exists\
+    \ \\gset\n\\if :role_exists\n    SELECT rolcanlogin AND NOT (rolsuper OR rolcreatedb\
+    \ OR rolcreaterole\n        OR rolreplication OR rolbypassrls)\n        AND NOT\
+    \ EXISTS (\n            SELECT 1 FROM pg_auth_members WHERE roleid = pg_roles.oid\
+    \ OR member = pg_roles.oid\n        ) AS role_is_safe\n    FROM pg_roles WHERE\
+    \ rolname = 'chat' \\gset\n    \\if :role_is_safe\n    \\else\n        DO $$ BEGIN\
+    \ RAISE EXCEPTION 'Existing chat role has incompatible privileges'; END $$;\n\
+    \    \\endif\n\\else\n    CREATE ROLE chat WITH LOGIN PASSWORD :'chat_password'\n\
+    \        NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;\n\\endif\n\
+    \nSELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'chat_db') AS database_exists\
+    \ \\gset\n\\if :database_exists\n    SELECT pg_get_userbyid(datdba) = 'chat' AS\
+    \ owner_is_safe\n    FROM pg_database WHERE datname = 'chat_db' \\gset\n    \\\
+    if :owner_is_safe\n    \\else\n        DO $$ BEGIN RAISE EXCEPTION 'Existing chat\
+    \ database has incompatible ownership'; END $$;\n    \\endif\n\\else\n    CREATE\
+    \ DATABASE chat_db OWNER chat;\n\\endif\n\nREVOKE CONNECT, TEMPORARY ON DATABASE\
+    \ chat_db FROM PUBLIC;\nGRANT CONNECT ON DATABASE chat_db TO chat;\nSQL\nthen\n\
+    \    echo 'Chat database provisioning failed; check admin credentials, role privileges\
+    \ and database ownership.' >&2\n    exit 1\nfi\n\npsql --no-psqlrc --quiet --dbname\
+    \ chat_db --set=ON_ERROR_STOP=1 <<'SQL'\nALTER SCHEMA public OWNER TO chat;\n\
+    REVOKE ALL ON SCHEMA public FROM PUBLIC;\nSQL\n\necho 'Chat database is provisioned.'\n"
+  provision-team.sh: "#!/bin/sh\nset -eu\n\n# The PostgreSQL entrypoint only prepares\
+    \ empty volumes. This job also upgrades\n# the existing development cluster without\
+    \ replacing its tournament database.\nif ! psql --no-psqlrc --quiet --dbname postgres\
+    \ --set=ON_ERROR_STOP=1 \\\n    >/dev/null 2>&1 <<'SQL'\nSET log_statement = 'none';\n\
+    SET log_min_error_statement = 'panic';\n\\getenv team_password TEAM_DB_PASSWORD\n\
+    \nSELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'team') AS role_exists\
+    \ \\gset\n\\if :role_exists\n    SELECT rolcanlogin AND NOT (rolsuper OR rolcreatedb\
+    \ OR rolcreaterole\n        OR rolreplication OR rolbypassrls)\n        AND NOT\
+    \ EXISTS (\n            SELECT 1 FROM pg_auth_members WHERE roleid = pg_roles.oid\
+    \ OR member = pg_roles.oid\n        ) AS role_is_safe\n    FROM pg_roles WHERE\
+    \ rolname = 'team' \\gset\n    \\if :role_is_safe\n    \\else\n        DO $$ BEGIN\
+    \ RAISE EXCEPTION 'Existing team role has incompatible privileges'; END $$;\n\
+    \    \\endif\n\\else\n    CREATE ROLE team WITH LOGIN PASSWORD :'team_password'\n\
+    \        NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;\n\\endif\n\
+    \nSELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'team_db') AS database_exists\
+    \ \\gset\n\\if :database_exists\n    SELECT pg_get_userbyid(datdba) = 'team' AS\
+    \ owner_is_safe\n    FROM pg_database WHERE datname = 'team_db' \\gset\n    \\\
+    if :owner_is_safe\n    \\else\n        DO $$ BEGIN RAISE EXCEPTION 'Existing team\
+    \ database has incompatible ownership'; END $$;\n    \\endif\n\\else\n    CREATE\
+    \ DATABASE team_db OWNER team;\n\\endif\n\nREVOKE CONNECT, TEMPORARY ON DATABASE\
+    \ team_db FROM PUBLIC;\nGRANT CONNECT ON DATABASE team_db TO team;\nSQL\nthen\n\
+    \    echo 'Team database provisioning failed; check admin credentials, role privileges\
+    \ and database ownership.' >&2\n    exit 1\nfi\n\npsql --no-psqlrc --quiet --dbname\
+    \ team_db --set=ON_ERROR_STOP=1 <<'SQL'\nALTER SCHEMA public OWNER TO team;\n\
+    REVOKE ALL ON SCHEMA public FROM PUBLIC;\nSQL\n\necho 'Team database is provisioned.'\n"

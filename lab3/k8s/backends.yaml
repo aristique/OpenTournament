@@ -1,0 +1,830 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: identity
+spec:
+  selector:
+    app: identity
+  ports:
+  - port: 8000
+    targetPort: 8000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: identity
+spec:
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+  selector:
+    matchLabels:
+      app: identity
+  template:
+    metadata:
+      labels:
+        app: identity
+    spec:
+      containers:
+      - name: identity
+        image: opentournament/identity:lab3
+        imagePullPolicy: Never
+        env:
+        - name: DB_HOST
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: IDENTITY_DB_HOST
+        - name: DB_PORT
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: IDENTITY_DB_PORT
+        - name: DB_NAME
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: IDENTITY_DB_NAME
+        - name: DB_USER
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: IDENTITY_DB_USER
+        - name: DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: credentials
+              key: IDENTITY_DB_PASSWORD
+        - name: AUTH_ALLOWED_ORIGIN
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: IDENTITY_AUTH_ALLOWED_ORIGIN
+        - name: WEB_ALLOWED_ORIGIN
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: IDENTITY_WEB_ALLOWED_ORIGIN
+        - name: SESSION_COOKIE_SECURE
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: IDENTITY_SESSION_COOKIE_SECURE
+        - name: SESSION_TTL_SECONDS
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: IDENTITY_SESSION_TTL_SECONDS
+        - name: AUTH_RATE_LIMIT
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: IDENTITY_AUTH_RATE_LIMIT
+        - name: AUTH_RATE_WINDOW_SECONDS
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: IDENTITY_AUTH_RATE_WINDOW_SECONDS
+        - name: TEAM_IDENTITY_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: credentials
+              key: TEAM_IDENTITY_TOKEN
+        - name: TOURNAMENT_IDENTITY_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: credentials
+              key: TOURNAMENT_IDENTITY_TOKEN
+        - name: REGISTRATION_IDENTITY_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: credentials
+              key: REGISTRATION_IDENTITY_TOKEN
+        - name: CHAT_IDENTITY_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: credentials
+              key: CHAT_IDENTITY_TOKEN
+        - name: NOTIFICATION_IDENTITY_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: credentials
+              key: NOTIFICATION_IDENTITY_TOKEN
+        ports:
+        - containerPort: 8000
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 500m
+            memory: 384Mi
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8000
+          periodSeconds: 10
+          timeoutSeconds: 4
+        readinessProbe:
+          httpGet:
+            path: /ready
+            port: 8000
+          periodSeconds: 10
+          timeoutSeconds: 4
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 10001
+          allowPrivilegeEscalation: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: tournament
+spec:
+  selector:
+    app: tournament
+  ports:
+  - port: 8000
+    targetPort: 8000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tournament
+spec:
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+  selector:
+    matchLabels:
+      app: tournament
+  template:
+    metadata:
+      labels:
+        app: tournament
+    spec:
+      containers:
+      - name: tournament
+        image: opentournament/tournament:lab3
+        imagePullPolicy: Never
+        env:
+        - name: DB_HOST
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: TOURNAMENT_DB_HOST
+        - name: DB_PORT
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: TOURNAMENT_DB_PORT
+        - name: DB_NAME
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: TOURNAMENT_DB_NAME
+        - name: DB_USER
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: TOURNAMENT_DB_USER
+        - name: DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: credentials
+              key: APP_DB_PASSWORD
+        - name: TOURNAMENT_ALLOWED_ORIGIN
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: TOURNAMENT_TOURNAMENT_ALLOWED_ORIGIN
+        - name: WEB_ALLOWED_ORIGIN
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: TOURNAMENT_WEB_ALLOWED_ORIGIN
+        - name: TOURNAMENT_IDENTITY_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: credentials
+              key: TOURNAMENT_IDENTITY_TOKEN
+        - name: TOURNAMENT_REGISTRATION_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: credentials
+              key: TOURNAMENT_REGISTRATION_TOKEN
+        - name: REGISTRATION_URL
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: TOURNAMENT_REGISTRATION_URL
+        - name: MATCH_URL
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: TOURNAMENT_MATCH_URL
+        - name: NOTIFICATION_TOURNAMENT_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: credentials
+              key: NOTIFICATION_TOURNAMENT_TOKEN
+        - name: RABBITMQ_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: credentials
+              key: RABBITMQ_PASSWORD
+        - name: TOURNAMENT_MATCH_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: credentials
+              key: TOURNAMENT_MATCH_TOKEN
+        - name: IDENTITY_URL
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: TOURNAMENT_IDENTITY_URL
+        ports:
+        - containerPort: 8000
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 500m
+            memory: 384Mi
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8000
+          periodSeconds: 10
+          timeoutSeconds: 4
+        readinessProbe:
+          httpGet:
+            path: /ready
+            port: 8000
+          periodSeconds: 10
+          timeoutSeconds: 4
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 10001
+          allowPrivilegeEscalation: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: team
+spec:
+  selector:
+    app: team
+  ports:
+  - port: 8000
+    targetPort: 8000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: team
+spec:
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+  selector:
+    matchLabels:
+      app: team
+  template:
+    metadata:
+      labels:
+        app: team
+    spec:
+      containers:
+      - name: team
+        image: opentournament/team:lab3
+        imagePullPolicy: Never
+        env:
+        - name: DB_HOST
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: TEAM_DB_HOST
+        - name: DB_PORT
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: TEAM_DB_PORT
+        - name: DB_NAME
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: TEAM_DB_NAME
+        - name: DB_USER
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: TEAM_DB_USER
+        - name: DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: credentials
+              key: TEAM_DB_PASSWORD
+        - name: TEAM_ALLOWED_ORIGIN
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: TEAM_TEAM_ALLOWED_ORIGIN
+        - name: WEB_ALLOWED_ORIGIN
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: TEAM_WEB_ALLOWED_ORIGIN
+        - name: TEAM_IDENTITY_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: credentials
+              key: TEAM_IDENTITY_TOKEN
+        - name: IDENTITY_URL
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: TEAM_IDENTITY_URL
+        - name: CATALOG_URL
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: TEAM_CATALOG_URL
+        - name: REGISTRATION_TEAM_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: credentials
+              key: REGISTRATION_TEAM_TOKEN
+        ports:
+        - containerPort: 8000
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 500m
+            memory: 384Mi
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8000
+          periodSeconds: 10
+          timeoutSeconds: 4
+        readinessProbe:
+          httpGet:
+            path: /ready
+            port: 8000
+          periodSeconds: 10
+          timeoutSeconds: 4
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 10001
+          allowPrivilegeEscalation: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: registration
+spec:
+  selector:
+    app: registration
+  ports:
+  - port: 8000
+    targetPort: 8000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: registration
+spec:
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+  selector:
+    matchLabels:
+      app: registration
+  template:
+    metadata:
+      labels:
+        app: registration
+    spec:
+      containers:
+      - name: registration
+        image: opentournament/registration:lab3
+        imagePullPolicy: Never
+        env:
+        - name: DB_HOST
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: REGISTRATION_DB_HOST
+        - name: DB_PORT
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: REGISTRATION_DB_PORT
+        - name: DB_NAME
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: REGISTRATION_DB_NAME
+        - name: DB_USER
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: REGISTRATION_DB_USER
+        - name: DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: credentials
+              key: REGISTRATION_DB_PASSWORD
+        - name: RABBITMQ_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: credentials
+              key: RABBITMQ_PASSWORD
+        - name: REGISTRATION_ALLOWED_ORIGIN
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: REGISTRATION_REGISTRATION_ALLOWED_ORIGIN
+        - name: WEB_ALLOWED_ORIGIN
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: REGISTRATION_WEB_ALLOWED_ORIGIN
+        - name: REGISTRATION_IDENTITY_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: credentials
+              key: REGISTRATION_IDENTITY_TOKEN
+        - name: REGISTRATION_TEAM_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: credentials
+              key: REGISTRATION_TEAM_TOKEN
+        - name: IDENTITY_URL
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: REGISTRATION_IDENTITY_URL
+        - name: TOURNAMENT_URL
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: REGISTRATION_TOURNAMENT_URL
+        - name: TOURNAMENT_REGISTRATION_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: credentials
+              key: TOURNAMENT_REGISTRATION_TOKEN
+        - name: TEAM_URL
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: REGISTRATION_TEAM_URL
+        ports:
+        - containerPort: 8000
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 500m
+            memory: 384Mi
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8000
+          periodSeconds: 10
+          timeoutSeconds: 4
+        readinessProbe:
+          httpGet:
+            path: /ready
+            port: 8000
+          periodSeconds: 10
+          timeoutSeconds: 4
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 10001
+          allowPrivilegeEscalation: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: chat
+spec:
+  selector:
+    app: chat
+  ports:
+  - port: 8000
+    targetPort: 8000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: chat
+spec:
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+  selector:
+    matchLabels:
+      app: chat
+  template:
+    metadata:
+      labels:
+        app: chat
+    spec:
+      containers:
+      - name: chat
+        image: opentournament/chat:lab3
+        imagePullPolicy: Never
+        env:
+        - name: DB_HOST
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: CHAT_DB_HOST
+        - name: DB_PORT
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: CHAT_DB_PORT
+        - name: DB_NAME
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: CHAT_DB_NAME
+        - name: DB_USER
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: CHAT_DB_USER
+        - name: DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: credentials
+              key: CHAT_DB_PASSWORD
+        - name: CHAT_ALLOWED_ORIGIN
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: CHAT_CHAT_ALLOWED_ORIGIN
+        - name: WEB_ALLOWED_ORIGIN
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: CHAT_WEB_ALLOWED_ORIGIN
+        - name: CHAT_IDENTITY_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: credentials
+              key: CHAT_IDENTITY_TOKEN
+        - name: IDENTITY_URL
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: CHAT_IDENTITY_URL
+        - name: TEAM_URL
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: CHAT_TEAM_URL
+        ports:
+        - containerPort: 8000
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 500m
+            memory: 384Mi
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8000
+          periodSeconds: 10
+          timeoutSeconds: 4
+        readinessProbe:
+          httpGet:
+            path: /ready
+            port: 8000
+          periodSeconds: 10
+          timeoutSeconds: 4
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 10001
+          allowPrivilegeEscalation: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: match
+spec:
+  selector:
+    app: match
+  ports:
+  - port: 8000
+    targetPort: 8000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: match
+spec:
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+  selector:
+    matchLabels:
+      app: match
+  template:
+    metadata:
+      labels:
+        app: match
+    spec:
+      containers:
+      - name: match
+        image: opentournament/match:lab3
+        imagePullPolicy: Never
+        env:
+        - name: DB_HOST
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: MATCH_DB_HOST
+        - name: DB_PORT
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: MATCH_DB_PORT
+        - name: DB_NAME
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: MATCH_DB_NAME
+        - name: DB_USER
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: MATCH_DB_USER
+        - name: DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: credentials
+              key: MATCH_DB_PASSWORD
+        - name: TOURNAMENT_MATCH_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: credentials
+              key: TOURNAMENT_MATCH_TOKEN
+        - name: RABBITMQ_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: credentials
+              key: RABBITMQ_PASSWORD
+        ports:
+        - containerPort: 8000
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 500m
+            memory: 384Mi
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8000
+          periodSeconds: 10
+          timeoutSeconds: 4
+        readinessProbe:
+          httpGet:
+            path: /ready
+            port: 8000
+          periodSeconds: 10
+          timeoutSeconds: 4
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 10001
+          allowPrivilegeEscalation: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: notification
+spec:
+  selector:
+    app: notification
+  ports:
+  - port: 8000
+    targetPort: 8000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: notification
+spec:
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+  selector:
+    matchLabels:
+      app: notification
+  template:
+    metadata:
+      labels:
+        app: notification
+    spec:
+      containers:
+      - name: notification
+        image: opentournament/notification:lab3
+        imagePullPolicy: Never
+        env:
+        - name: DB_HOST
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: NOTIFICATION_DB_HOST
+        - name: DB_PORT
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: NOTIFICATION_DB_PORT
+        - name: DB_NAME
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: NOTIFICATION_DB_NAME
+        - name: DB_USER
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: NOTIFICATION_DB_USER
+        - name: DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: credentials
+              key: NOTIFICATION_DB_PASSWORD
+        - name: RABBITMQ_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: credentials
+              key: RABBITMQ_PASSWORD
+        - name: NOTIFICATION_IDENTITY_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: credentials
+              key: NOTIFICATION_IDENTITY_TOKEN
+        - name: NOTIFICATION_TOURNAMENT_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: credentials
+              key: NOTIFICATION_TOURNAMENT_TOKEN
+        - name: NOTIFICATION_ALLOWED_ORIGIN
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: NOTIFICATION_NOTIFICATION_ALLOWED_ORIGIN
+        - name: WEB_ALLOWED_ORIGIN
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: NOTIFICATION_WEB_ALLOWED_ORIGIN
+        - name: TOURNAMENT_URL
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: NOTIFICATION_TOURNAMENT_URL
+        - name: IDENTITY_URL
+          valueFrom:
+            configMapKeyRef:
+              name: settings
+              key: NOTIFICATION_IDENTITY_URL
+        ports:
+        - containerPort: 8000
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 500m
+            memory: 384Mi
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8000
+          periodSeconds: 10
+          timeoutSeconds: 4
+        readinessProbe:
+          httpGet:
+            path: /ready
+            port: 8000
+          periodSeconds: 10
+          timeoutSeconds: 4
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 10001
+          allowPrivilegeEscalation: false
