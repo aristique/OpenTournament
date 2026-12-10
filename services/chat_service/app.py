@@ -175,10 +175,12 @@ def create_app() -> FastAPI:
             raise ServiceError(404, "chat_not_found", "Чат команды недоступен.")
         raise ServiceError(503, "dependency_unavailable", "Не удалось проверить состав команды.")
 
+    @app.get("/health", include_in_schema=False)
     @app.get("/health/live")
     def live() -> dict[str, str]:
         return {"status": "ok", "service": SERVICE_NAME}
 
+    @app.get("/ready", include_in_schema=False)
     @app.get("/health/ready")
     def ready() -> dict[str, str]:
         with engine.connect() as connection:

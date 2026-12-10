@@ -1,0 +1,11 @@
+**
+!requirements.txt
+!identity-alembic.ini
+!services/
+!services/__init__.py
+!services/common/
+!services/common/**
+!services/identity_service/
+!services/identity_service/**
+**/__pycache__
+**/*.pyc

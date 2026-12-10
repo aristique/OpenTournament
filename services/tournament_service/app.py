@@ -119,10 +119,12 @@ def create_app() -> FastAPI:
         )
         return JSONResponse(status_code=503, content=error.model_dump())
 
+    @app.get("/health", include_in_schema=False)
     @app.get("/health/live")
     def live() -> dict[str, str]:
         return {"status": "ok", "service": "tournament-service"}
 
+    @app.get("/ready", include_in_schema=False)
     @app.get("/health/ready", responses={503: {"model": ErrorResponse}})
     def ready() -> dict[str, str]:
         with engine.connect() as connection:

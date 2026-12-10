@@ -217,10 +217,12 @@ def create_app() -> FastAPI:
             },
         )
 
+    @app.get("/health", include_in_schema=False)
     @app.get("/health/live")
     def live() -> dict[str, str]:
         return {"status": "ok", "service": "team-service"}
 
+    @app.get("/ready", include_in_schema=False)
     @app.get("/health/ready", responses={code: {"model": ErrorResponse} for code in (500, 503)})
     def ready() -> dict[str, str]:
         with engine.connect() as connection:

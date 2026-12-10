@@ -101,10 +101,12 @@ def create_app() -> FastAPI:
         if supplied is None or not secrets.compare_digest(supplied.encode(), token.encode()):
             raise ServiceError(403, "internal_forbidden", "Доступ запрещён.")
 
+    @app.get("/health", include_in_schema=False)
     @app.get("/health/live")
     def live() -> dict[str, str]:
         return {"status": "ok", "service": "match-service"}
 
+    @app.get("/ready", include_in_schema=False)
     @app.get("/health/ready")
     def ready() -> dict[str, str]:
         with engine.connect() as connection:

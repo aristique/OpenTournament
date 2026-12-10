@@ -127,10 +127,12 @@ def create_app() -> FastAPI:
             raise ServiceError(403, "csrf_failed", "Запрос не прошёл проверку источника и CSRF.")
         return person
 
+    @app.get("/health", include_in_schema=False)
     @app.get("/health/live")
     def live() -> dict[str, str]:
         return {"status": "ok", "service": "notification-service"}
 
+    @app.get("/ready", include_in_schema=False)
     @app.get("/health/ready")
     def ready() -> dict[str, str]:
         with engine.connect() as connection:

@@ -1,0 +1,11 @@
+**
+!requirements.txt
+!team-alembic.ini
+!services/
+!services/__init__.py
+!services/common/
+!services/common/**
+!services/team_service/
+!services/team_service/**
+**/__pycache__
+**/*.pyc

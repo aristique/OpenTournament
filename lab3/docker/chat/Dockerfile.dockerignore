@@ -1,0 +1,11 @@
+**
+!requirements.txt
+!chat-alembic.ini
+!services/
+!services/__init__.py
+!services/common/
+!services/common/**
+!services/chat_service/
+!services/chat_service/**
+**/__pycache__
+**/*.pyc

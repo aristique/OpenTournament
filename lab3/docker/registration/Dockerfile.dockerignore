@@ -1,0 +1,11 @@
+**
+!requirements.txt
+!registration-alembic.ini
+!services/
+!services/__init__.py
+!services/common/
+!services/common/**
+!services/registration_service/
+!services/registration_service/**
+**/__pycache__
+**/*.pyc

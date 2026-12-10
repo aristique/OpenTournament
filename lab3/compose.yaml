@@ -1,0 +1,71 @@
+services:
+  chat:
+    image: opentournament/chat:lab3
+    build:
+      context: .
+      dockerfile: lab3/docker/chat/Dockerfile
+  chat-migrate:
+    image: opentournament/chat:lab3
+    build:
+      context: .
+      dockerfile: lab3/docker/chat/Dockerfile
+  identity:
+    image: opentournament/identity:lab3
+    build:
+      context: .
+      dockerfile: lab3/docker/identity/Dockerfile
+  identity-migrate:
+    image: opentournament/identity:lab3
+    build:
+      context: .
+      dockerfile: lab3/docker/identity/Dockerfile
+  match:
+    image: opentournament/match:lab3
+    build:
+      context: .
+      dockerfile: lab3/docker/match/Dockerfile
+  match-migrate:
+    image: opentournament/match:lab3
+    build:
+      context: .
+      dockerfile: lab3/docker/match/Dockerfile
+  notification:
+    image: opentournament/notification:lab3
+    build:
+      context: .
+      dockerfile: lab3/docker/notification/Dockerfile
+  notification-migrate:
+    image: opentournament/notification:lab3
+    build:
+      context: .
+      dockerfile: lab3/docker/notification/Dockerfile
+  registration:
+    image: opentournament/registration:lab3
+    build:
+      context: .
+      dockerfile: lab3/docker/registration/Dockerfile
+  registration-migrate:
+    image: opentournament/registration:lab3
+    build:
+      context: .
+      dockerfile: lab3/docker/registration/Dockerfile
+  team:
+    image: opentournament/team:lab3
+    build:
+      context: .
+      dockerfile: lab3/docker/team/Dockerfile
+  team-migrate:
+    image: opentournament/team:lab3
+    build:
+      context: .
+      dockerfile: lab3/docker/team/Dockerfile
+  tournament:
+    image: opentournament/tournament:lab3
+    build:
+      context: .
+      dockerfile: lab3/docker/tournament/Dockerfile
+  migrate:
+    image: opentournament/tournament:lab3
+    build:
+      context: .
+      dockerfile: lab3/docker/tournament/Dockerfile

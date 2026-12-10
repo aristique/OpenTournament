@@ -327,10 +327,12 @@ def create_app() -> FastAPI:
         )
         return JSONResponse(status_code=503 if unavailable else 500, content=response.model_dump())
 
+    @app.get("/health", include_in_schema=False)
     @app.get("/health/live")
     def live() -> dict[str, str]:
         return {"status": "ok", "service": "identity-service"}
 
+    @app.get("/ready", include_in_schema=False)
     @app.get(
         "/health/ready", responses={503: {"model": ErrorResponse}, 500: {"model": ErrorResponse}}
     )
