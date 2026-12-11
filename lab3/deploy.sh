@@ -6,9 +6,19 @@ profile=opentournament-lab3
 ns=opentournament
 minikube start -p "$profile" --driver=docker --cpus=4 --memory=6144
 k() { kubectl --context "$profile" -n "$ns" "$@"; }
+# Build with Docker directly so each Dockerfile's .dockerignore is honored.
+# Transfer the archive explicitly rather than relying on the node's build context.
+images_dir=$(mktemp -d)
+archive="$images_dir/image.tar"
+trap 'rm -f -- "$archive"; rmdir -- "$images_dir"' EXIT
 for dir in lab3/docker/*; do
+  [ -f "$dir/Dockerfile" ] || continue
   name=${dir##*/}
-  minikube -p "$profile" image build -t "opentournament/$name:lab3" -f "$dir/Dockerfile" .
+  image="opentournament/$name:lab3"
+  docker build -t "$image" -f "$dir/Dockerfile" .
+  docker image save --output "$archive" "$image"
+  minikube -p "$profile" image load "$archive" --overwrite=true
+  rm -f -- "$archive"
 done
 k apply -f lab3/k8s/namespace.yaml
 python3 scripts/setup_local_env.py
@@ -24,5 +34,9 @@ for stage in provision migrations; do
 done
 k apply -f lab3/k8s/backends.yaml
 k apply -f lab3/k8s/gateway.yaml
-k rollout status deployment --timeout=5m
+if ! k rollout status deployment --timeout=5m; then
+  k get pods -o wide || true
+  k get events --sort-by=.metadata.creationTimestamp || true
+  exit 1
+fi
 k get deployments,services,pods
